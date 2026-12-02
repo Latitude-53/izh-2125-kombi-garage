@@ -1,0 +1,358 @@
+@import "tailwindcss";
+
+:root {
+  --desk: #e5ded0;
+  --desk-edge: #cfc5b2;
+  --paper: #f4efe6;
+  --paper-warm: #ede5d4;
+  --paper-card: #fbf8f1;
+  --paper-hi: #fffcf4;
+  --ink: #2b2b2b;
+  --ink-dim: #6b6353;
+  --ink-mute: #9b917c;
+  --red: #c1272d;
+  --red-hi: #9e1b20;
+  --ochre: #b45309;
+  --green-ok: #266b38;
+  --rule: rgba(43, 43, 43, 0.2);
+  --rule-hard: rgba(43, 43, 43, 0.72);
+  --crt-bg: #0f1b13;
+  --crt-grid: rgba(126, 224, 152, 0.14);
+  --crt-line: #7ee098;
+  --sans: "PT Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --serif: "PT Serif", Georgia, "Times New Roman", serif;
+  --mono: "PT Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  color: var(--ink);
+  background: var(--desk);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.izh-desk {
+  min-height: 100vh;
+  background-color: var(--desk);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 252, 244, 0.55) 0%, transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(43, 43, 43, 0.018) 0 1px,
+      transparent 1px 28px
+    );
+}
+
+@media (min-width: 1024px) {
+  .izh-desk {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
+
+.izh-masthead {
+  background: var(--paper-warm);
+  border-bottom: 2px solid var(--ink);
+  box-shadow: 0 2px 6px rgba(43, 43, 43, 0.08);
+}
+
+.izh-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  background: var(--red);
+  color: #ffffff;
+  font-family: var(--serif);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border: 1.5px solid var(--ink);
+}
+
+.izh-masthead-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.izh-masthead-sub {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink-dim);
+  letter-spacing: 0.03em;
+}
+
+.izh-stamp {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 5px;
+  border: 1px solid var(--red);
+  color: var(--red);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* 1973 Magazine Double-Page Spread (locked 16:9 proportions on desktop) */
+.izh-spread-shell {
+  width: min(97vw, 1660px);
+  margin: 8px auto;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow:
+    0 12px 32px rgba(43, 43, 43, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  position: relative;
+}
+
+@media (min-width: 1024px) {
+  .izh-spread-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    width: min(97vw, calc((100dvh - 82px) * 16 / 9), 1660px);
+    margin: 6px auto 8px;
+  }
+}
+
+.izh-spine-gutter {
+  position: relative;
+}
+
+@media (min-width: 1024px) {
+  .izh-spine-gutter::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 24px;
+    transform: translateX(-50%);
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(43, 43, 43, 0.05) 38%,
+      rgba(43, 43, 43, 0.14) 50%,
+      rgba(43, 43, 43, 0.05) 62%,
+      transparent 100%
+    );
+  }
+}
+
+.izh-page-folio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1.5px solid var(--ink);
+  padding: 4px 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  background: var(--paper-warm);
+}
+
+.izh-kicker {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 2px 7px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.izh-kicker-red {
+  background: var(--red);
+  color: #ffffff;
+}
+
+.izh-card {
+  background: var(--paper-card);
+  border: 1.5px solid var(--ink);
+}
+
+.izh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper-hi);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.izh-btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.izh-btn:active:not(:disabled),
+.izh-btn[data-active="true"] {
+  background: var(--red);
+  border-color: var(--red);
+  color: #ffffff;
+}
+
+.izh-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Clean archival engineering chart & schematic surface */
+.mm-paper,
+.tech-paper {
+  background-color: #fffdf8;
+  border: 1.5px solid var(--ink);
+}
+
+/* CRT oscilloscope phosphor screen */
+.crt-screen {
+  background-color: var(--crt-bg);
+  background-image:
+    repeating-linear-gradient(0deg, var(--crt-grid) 0 1px, transparent 1px 20px),
+    repeating-linear-gradient(90deg, var(--crt-grid) 0 1px, transparent 1px 20px);
+  border: 2px solid var(--ink);
+  color: var(--crt-line);
+}
+
+/* 1973 Driver P44 switchboard */
+.dash-shield {
+  border: 1.5px solid var(--ink);
+  background: var(--paper-warm);
+}
+
+.dash-shield-plate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 3px 8px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.sw-knob {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 2px solid var(--ink);
+  background: radial-gradient(circle at 35% 30%, #ffffff, #cbc1ac);
+  transition: transform 150ms ease;
+}
+
+.sw-knob-pointer {
+  width: 3px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--ink);
+  transform: translateY(-4px);
+}
+
+.sw-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 30px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--ink);
+  background: #d8ceb7;
+  padding: 2px;
+  transition: background-color 150ms ease;
+}
+
+.sw-toggle.is-on {
+  background: var(--red);
+  border-color: var(--red-hi);
+}
+
+.sw-toggle-lever {
+  width: 11px;
+  height: 11px;
+  background: var(--ink);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.sw-toggle.is-on .sw-toggle-lever {
+  transform: translateX(12px);
+  background: #ffffff;
+}
+
+/* Clean custom range slider matching Soviet technical style */
+input[type="range"].izh-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #ddd3bd;
+  border: 1px solid rgba(43, 43, 43, 0.45);
+  cursor: pointer;
+}
+
+input[type="range"].izh-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--red);
+  border: 1.5px solid var(--ink);
+  cursor: pointer;
+}
+
+input[type="range"].izh-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--red);
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.izh-colophon {
+  border-top: 1.5px solid var(--ink);
+  background: var(--paper-warm);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
