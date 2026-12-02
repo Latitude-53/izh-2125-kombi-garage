@@ -1,11 +1,36 @@
-# Виртуальный гараж ИЖ-2125 «Комби»
+<p align="center">
+  <img src="docs/hero-banner.png" alt="Виртуальный гараж ИЖ-2125 «Комби» — спецвыпуск «За рулём» 1973" width="100%" />
+</p>
 
-[![Deploy to GitHub Pages](https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml/badge.svg)](https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml)
-[**Открыть живое демо (GitHub Pages)**](https://latitude-53.github.io/izh-2125-kombi-garage/)
+<p align="center">
+  <a href="https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml">
+    <img src="https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml/badge.svg" alt="Deploy to GitHub Pages" />
+  </a>
+  <img src="https://img.shields.io/badge/Three.js-3D%20%D0%9A%D1%83%D0%B7%D0%BE%D0%B2%20%2B%20%D0%94%D0%92%D0%A1-19191b?style=flat" alt="Three.js" />
+  <img src="https://img.shields.io/badge/Physics-1000%20Hz%20DIN%2070020-b91c1c?style=flat" alt="1000 Hz Physics" />
+  <img src="https://img.shields.io/badge/TypeScript-React%2019-1d5c8f?style=flat" alt="TypeScript React" />
+</p>
+
+<p align="center">
+  <a href="https://latitude-53.github.io/izh-2125-kombi-garage/">
+    <strong>&#9654; Открыть живое демо (GitHub Pages)</strong>
+  </a>
+</p>
+
+---
 
 Инженерно-физический симулятор автомобиля **ИЖ-2125 «Комби»** и двигателей семейства **УЗАМ-412 / 3317 / 3318 / 3320** (а также классических свапов ВАЗ, КПП **ВАЗ-2107 5МТ**, **Ода 2126**, **FSO Polonez**, **Ford Sierra Type 9**, **BMW Getrag 240** и гидроавтомата **Aisin A42DL**), оформленный в эстетике журнала «За рулём» 1973 года.
 
-![Виртуальный гараж ИЖ-2125 «Комби» — сплит 3D-стенд и ВСХ](docs/preview.png)
+## Галерея 3D-моделей и стенда
+
+### Исторические облики 3D-кузова (Three.js)
+![Три исторических исполнения ИЖ-2125 в 3D](docs/gallery-models.png)
+
+### Тюнинг ДВС: сплит 3D-стенд и кривые ВСХ
+![Тюнинг ДВС: сплит 3D кузов и разрез УЗАМ + ВСХ](docs/preview.png)
+
+### Гараж с приборкой 1973 года и Лаборатория сравнения + PDF
+![Гараж 1973 и Лаборатория сравнения с экспортом PDF-досье](docs/gallery-views.png)
 
 ## Основные возможности
 
