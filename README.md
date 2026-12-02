@@ -1,6 +1,11 @@
 # Виртуальный гараж ИЖ-2125 «Комби»
 
+[![Deploy to GitHub Pages](https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml/badge.svg)](https://github.com/Latitude-53/izh-2125-kombi-garage/actions/workflows/deploy.yml)
+[**Открыть живое демо (GitHub Pages)**](https://latitude-53.github.io/izh-2125-kombi-garage/)
+
 Инженерно-физический симулятор автомобиля **ИЖ-2125 «Комби»** и двигателей семейства **УЗАМ-412 / 3317 / 3318 / 3320** (а также классических свапов ВАЗ, КПП **ВАЗ-2107 5МТ**, **Ода 2126**, **FSO Polonez**, **Ford Sierra Type 9**, **BMW Getrag 240** и гидроавтомата **Aisin A42DL**), оформленный в эстетике журнала «За рулём» 1973 года.
+
+![Виртуальный гараж ИЖ-2125 «Комби» — сплит 3D-стенд и ВСХ](docs/preview.png)
 
 ## Основные возможности
 
