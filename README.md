@@ -9,6 +9,9 @@
   <img src="https://img.shields.io/badge/Three.js-3D%20%D0%9A%D1%83%D0%B7%D0%BE%D0%B2%20%2B%20%D0%94%D0%92%D0%A1-19191b?style=flat" alt="Three.js" />
   <img src="https://img.shields.io/badge/Physics-1000%20Hz%20DIN%2070020-b91c1c?style=flat" alt="1000 Hz Physics" />
   <img src="https://img.shields.io/badge/TypeScript-React%2019-1d5c8f?style=flat" alt="TypeScript React" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-266b38?style=flat" alt="License: MIT" />
+  </a>
 </p>
 
 <p align="center">
@@ -85,3 +88,9 @@ npm run build      # Продакшен-сборка в dist/
 npm run lint       # Проверка TypeScript типов
 npm test           # Unit-тесты физики, 3D-геометрии и экспорта
 ```
+
+## Лицензия и дисклеймер
+
+- Исходный код проекта распространяется под свободной лицензией **[MIT](LICENSE)**.
+- Проект является **независимым некоммерческим и образовательно-инженерным симулятором**, вдохновлённым историей отечественного автопрома. Все упоминания марок, агрегатов и товарных знаков (*ИЖ, Ижмаш, УЗАМ, АЗЛК, ВАЗ, Weber, Dellorto, Ford, Aisin*, а также визуальные отсылки к оформлению журнала *«За рулём»* 1973 г.) приведены исключительно в справочно-исторических и моделирующих целях и принадлежат их законным правообладателям.
+
