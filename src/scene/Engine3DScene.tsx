@@ -151,6 +151,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
     const mountRef = useRef<HTMLDivElement | null>(null);
     const [camPreset, setCamPreset] = useState<Engine3DViewPreset>('cutaway');
     const [localCutaway, setLocalCutaway] = useState<boolean>(cutawayOpen);
+    const [isFullscreen, setIsFullscreen] = useState(false);
     const [hudReadout, setHudReadout] = useState({
       phase: 'ВПУСК',
       deg: 0,
@@ -162,6 +163,15 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
     useEffect(() => {
       setLocalCutaway(cutawayOpen);
     }, [cutawayOpen]);
+
+    useEffect(() => {
+      if (!isFullscreen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setIsFullscreen(false);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isFullscreen]);
 
     const propsRef = useRef({
       engine,
@@ -1494,13 +1504,33 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
       };
     }, [snapRef]);
 
+    const fsButton = (
+      <button
+        type="button"
+        data-testid="btn-engine-fullscreen"
+        data-active={isFullscreen}
+        onClick={() => setIsFullscreen((v) => !v)}
+        className="izh-btn h-[22px] w-[22px] shrink-0 border-[#f4efe6]/40 bg-[#161a1e] p-0 text-[11px] leading-none text-[#f4efe6]"
+        aria-label={isFullscreen ? 'Свернуть 3D ДВС (Esc)' : 'Открыть 3D ДВС во весь экран'}
+        title={isFullscreen ? 'Свернуть (Esc)' : 'Во весь экран'}
+      >
+        {isFullscreen ? '✕' : '⛶'}
+      </button>
+    );
+
     return (
-      <div className={`relative flex flex-col border-2 border-[#2b2b2b] bg-[#161a1e] overflow-hidden ${heightClass}`}>
+      <div
+        className={
+          isFullscreen
+            ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#161a1e]'
+            : `relative flex flex-col overflow-hidden border-2 border-[#2b2b2b] bg-[#161a1e] ${heightClass}`
+        }
+      >
         <div ref={mountRef} className="relative w-full flex-1 min-h-0 overflow-hidden" data-testid="engine-3d-canvas" />
 
-        {/* Clean Top-Left Telemetry Badge + Camera/Cutaway Controls */}
+        {/* Clean Top-Left Telemetry Badge + Camera/Cutaway/Fullscreen Controls */}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-center justify-between gap-1.5">
-          <div className="pointer-events-auto flex items-center gap-1 border border-[#f4efe6]/30 bg-[#161a1e]/90 px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#f4efe6]">
+          <div className="pointer-events-auto flex h-[22px] items-center gap-1 border border-[#f4efe6]/30 bg-[#161a1e]/90 px-2 font-mono text-[9.5px] font-bold leading-none text-[#f4efe6]">
             <span className="text-[#f59e0b]">3D УЗАМ · {hudReadout.dispCc}</span>
             <span>·</span>
             <span>{compact ? hudReadout.indTag : hudReadout.phase}</span>
@@ -1530,11 +1560,12 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
                     setCamPreset(id);
                     apiRef.current?.setView(id);
                   }}
-                  className="izh-btn border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0.5 text-[9px] text-[#f4efe6]"
+                  className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[9px] leading-none text-[#f4efe6]"
                 >
                   {label}
                 </button>
               ))}
+              {fsButton}
             </div>
           ) : (
             <div className="pointer-events-auto flex items-center gap-1">
@@ -1543,7 +1574,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
                 data-testid="engine-3d-cutaway-toggle"
                 data-active={localCutaway}
                 onClick={() => setLocalCutaway((v) => !v)}
-                className="izh-btn border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0.5 text-[8.5px] text-[#f4efe6]"
+                className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[8.5px] leading-none text-[#f4efe6]"
                 title="Переключить разрез / закрытый блок с выпуском"
               >
                 {localCutaway ? 'Разрез' : 'Сборка'}
@@ -1557,10 +1588,11 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
                   setCamPreset(next);
                   apiRef.current?.setView(next);
                 }}
-                className="izh-btn border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0.5 text-[8.5px] text-[#f4efe6]"
+                className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[8.5px] leading-none text-[#f4efe6]"
               >
                 {camPreset === 'iso' ? 'Анфас' : '3/4'}
               </button>
+              {fsButton}
             </div>
           )}
         </div>

@@ -268,6 +268,7 @@ export const DynoStandView: React.FC<DynoStandViewProps> = ({
               suspDrop={cfg.suspDrop}
               lights={lights}
               partStyles={partStyles}
+              engine={cfg.engine}
               liveRef={dynoLiveRef}
               initialView="side"
               hideColorBar
@@ -275,7 +276,7 @@ export const DynoStandView: React.FC<DynoStandViewProps> = ({
             />
             <div
               data-testid="dyno-phase-label"
-              className={`pointer-events-none absolute right-2 top-2 border px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase ${
+              className={`pointer-events-none absolute right-9 top-2 flex h-[22px] items-center border px-2 font-mono text-[9.5px] font-bold uppercase leading-none ${
                 frame.phase === 'pull'
                   ? 'border-[#ef4444] bg-[#c1272d] text-white'
                   : 'border-[#f4efe6]/40 bg-[#181c20]/90 text-[#f4efe6]'

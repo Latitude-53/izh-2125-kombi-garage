@@ -24,9 +24,17 @@ import {
   addChromeWindowAndBodyTrim,
   addHoodAndCowlDetails,
   addInteriorCabinDetails,
+  addRearBenchAndFuelHatch,
   addRearBumperAndExhaustDetails,
+  addWheelhouseAndValanceLiners,
   enhanceWheelAssembly,
 } from './carDetails';
+import {
+  partitionInterior0Indices,
+  partitionInterior1Indices,
+  partitionInterior8Indices,
+  weldCoincidentVertices,
+} from './interiorParts';
 import {
   createAlternatorAssembly,
   createCoolingFanGroup,
@@ -37,6 +45,7 @@ import {
 import { BODY_COLORS } from '../sim/catalog';
 import type {
   DashboardLightsState,
+  EngineConfig,
   FaceliftStyle,
   PartStyleConfig,
   SceneEnvMode,
@@ -67,6 +76,7 @@ interface IzhGarageSceneProps {
   suspDrop: string;
   lights: DashboardLightsState;
   partStyles: PartStyleConfig;
+  engine?: EngineConfig;
   liveRef: React.MutableRefObject<LiveCarTelemetry>;
   dynoRollers?: boolean;
   onBodyColorChange?: (colorId: string) => void;
@@ -311,6 +321,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
     suspDrop,
     lights,
     partStyles,
+    engine,
     liveRef,
     dynoRollers = false,
     onBodyColorChange,
@@ -325,6 +336,21 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
     const [hoodOpen, setHoodOpen] = useState(false);
     const [bootOpen, setBootOpen] = useState(false);
     const [doorOpen, setDoorOpen] = useState(false);
+    const [rearFolded, setRearFolded] = useState(false);
+    const [spareOpen, setSpareOpen] = useState(false);
+    const [fuelOpen, setFuelOpen] = useState(false);
+    const [wheelTurn, setWheelTurn] = useState<'center' | 'left' | 'right'>('center');
+    const [partsMenuOpen, setPartsMenuOpen] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+
+    useEffect(() => {
+      if (!isFullscreen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setIsFullscreen(false);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isFullscreen]);
 
     const propsRef = useRef({
       env,
@@ -333,10 +359,15 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       suspDrop,
       lights,
       partStyles,
+      engine,
       dynoRollers,
       hoodOpen,
       bootOpen,
       doorOpen,
+      rearFolded,
+      spareOpen,
+      fuelOpen,
+      wheelTurn,
       initialView,
     });
     propsRef.current = {
@@ -346,10 +377,15 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       suspDrop,
       lights,
       partStyles,
+      engine,
       dynoRollers,
       hoodOpen,
       bootOpen,
       doorOpen,
+      rearFolded,
+      spareOpen,
+      fuelOpen,
+      wheelTurn,
       initialView,
     };
 
@@ -469,7 +505,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       // Multi-lobe automotive contact shadow hugging underbody chassis & all 4 tire contact patches
       const contactTex = makeContactShadowTexture();
       const contactDisc = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.5, 2.15),
+        new THREE.PlaneGeometry(5.1, 2.55),
         new THREE.MeshBasicMaterial({
           map: contactTex,
           transparent: true,
@@ -609,18 +645,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           `
         );
       };
-      const windshieldTintMat = new THREE.MeshPhysicalMaterial({
-        color: 0x3b4d54,
-        transparent: true,
-        opacity: 0.46,
-        roughness: 0.04,
-        metalness: 0.12,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        depthWrite: false,
-        envMapIntensity: 2.1,
-        side: THREE.DoubleSide,
-      });
       const mirrorMat = new THREE.MeshStandardMaterial({
         color: 0xeaf4fc,
         metalness: 1.0,
@@ -914,6 +938,8 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
 
       const paintMeshes: THREE.Mesh[] = [];
       const wheelRoots: THREE.Group[] = [];
+      let spareWheelBuiltRoot: THREE.Group | null = null;
+      const frontWheelSteerPivots: THREE.Group[] = [];
       const wheelSteelGroups: THREE.Group[] = [];
       const wheelAlloyGroups: THREE.Group[] = [];
       const hubCaps: THREE.Mesh[] = [];
@@ -1102,8 +1128,10 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
               out.push({ srcGi, cls: sub.cls, geo });
             }
           } else if (part.name === 'Interior' && srcGi === 8) {
-            // Split Interior[8] into cognac leatherette seats, cream-ivory headliner, and charcoal cabin/doors;
-            // tuck rear cargo/shelf vertices inward so they never bleed through the rear quarter or above taillights
+            // Split Interior[8] by connected component so seats never suffer sawtooth centroid slicing,
+            // rearview mirror housing stays dark charcoal trim, sun visors stay headliner,
+            // and native shifter stalk/knob are omitted while keeping the native rubber gaiter & bezel.
+            // Tuck rear cargo/shelf vertices inward so they never bleed through the rear quarter or above taillights.
             const adjPos = pos.slice();
             for (let k = 0; k < adjPos.length; k += 3) {
               if (adjPos[k] > 1.18) {
@@ -1113,28 +1141,12 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
                 adjPos[k] = Math.min(adjPos[k], 1.93);
               }
             }
-            const seatIdx: number[] = [];
-            const headIdx: number[] = [];
-            const cabIdx: number[] = [];
-            for (let i = 0; i < srcIdx.length; i += 3) {
-              const a = srcIdx[i];
-              const b = srcIdx[i + 1];
-              const c = srcIdx[i + 2];
-              const tx = (adjPos[a * 3] + adjPos[b * 3] + adjPos[c * 3]) / 3;
-              const ty = (adjPos[a * 3 + 1] + adjPos[b * 3 + 1] + adjPos[c * 3 + 1]) / 3;
-              const tz = (adjPos[a * 3 + 2] + adjPos[b * 3 + 2] + adjPos[c * 3 + 2]) / 3;
-              if (ty > 1.24) {
-                headIdx.push(a, b, c);
-              } else if (tx > -0.45 && tx < 1.06 && ty > 0.44 && ty < 1.09 && Math.abs(tz) < 0.625) {
-                seatIdx.push(a, b, c);
-              } else {
-                cabIdx.push(a, b, c);
-              }
-            }
+            const part8 = partitionInterior8Indices(adjPos, srcIdx);
             for (const sub of [
-              { cls: 'seat', idx: seatIdx },
-              { cls: 'headliner', idx: headIdx },
-              { cls: 'cabin', idx: cabIdx },
+              { cls: 'seat', idx: part8.seat },
+              { cls: 'headliner', idx: part8.headliner },
+              { cls: 'trim', idx: part8.trim },
+              { cls: 'cabin', idx: part8.cabin },
             ]) {
               if (!sub.idx.length) continue;
               const geo = new THREE.BufferGeometry();
@@ -1143,8 +1155,18 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
               geo.computeVertexNormals();
               out.push({ srcGi, cls: sub.cls, geo });
             }
+          } else if (part.name === 'Interior' && srcGi === 1) {
+            // Keep steering column + indicator stalks, omit overlapping native steering wheel rim/spokes
+            const part1 = partitionInterior1Indices(pos, srcIdx);
+            if (part1.cabin.length) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3));
+              geo.setIndex(new THREE.BufferAttribute(new Uint16Array(part1.cabin), 1));
+              geo.computeVertexNormals();
+              out.push({ srcGi, cls: 'cabin', geo });
+            }
           } else if (part.name === 'Interior' && srcGi === 0) {
-            // Tuck rear quarter/C-pillar interior lining vertices at x > 1.18 inward so black faces never poke out of ласточка
+            // Omit vertical sedan bulkhead wall at x ≈ 0.965 and tuck rear quarter lining inward
             const adjPos = pos.slice();
             for (let k = 0; k < adjPos.length; k += 3) {
               if (adjPos[k] > 1.18) {
@@ -1152,11 +1174,35 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
                 if (adjPos[k] > 1.84) adjPos[k] = Math.min(adjPos[k], 1.93);
               }
             }
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.BufferAttribute(adjPos, 3));
-            geo.setIndex(new THREE.BufferAttribute(srcIdx, 1));
-            geo.computeVertexNormals();
-            out.push({ srcGi, cls: 'cabin', geo });
+            const part0 = partitionInterior0Indices(adjPos, srcIdx);
+            if (part0.cabin.length) {
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.BufferAttribute(adjPos, 3));
+              geo.setIndex(new THREE.BufferAttribute(new Uint16Array(part0.cabin), 1));
+              geo.computeVertexNormals();
+              out.push({ srcGi, cls: 'cabin', geo });
+            }
+          } else if (part.name === 'windscreen_hi_ok.003') {
+            // Merge lower (g[0]) & upper (g[1]) panes AND weld all 25 duplicated seam vertices so normals flow seamlessly with zero white line
+            if (srcGi === 0) {
+              const g1Idx = part.g[1] ? decodeBase64Typed(part.g[1].i, Uint16Array) : new Uint16Array(0);
+              if (flipZ) {
+                for (let i = 0; i < g1Idx.length; i += 3) {
+                  const tmp = g1Idx[i + 1];
+                  g1Idx[i + 1] = g1Idx[i + 2];
+                  g1Idx[i + 2] = tmp;
+                }
+              }
+              const mergedIdx = new Uint16Array(srcIdx.length + g1Idx.length);
+              mergedIdx.set(srcIdx, 0);
+              mergedIdx.set(g1Idx, srcIdx.length);
+              const { weldedIndices } = weldCoincidentVertices(pos, mergedIdx);
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3));
+              geo.setIndex(new THREE.BufferAttribute(weldedIndices, 1));
+              geo.computeVertexNormals();
+              out.push({ srcGi, cls: 'glass', geo });
+            }
           } else if (isWingPart && (srcGi === 1 || srcGi === 2)) {
             // Wing[1]: upper front fender eyebrow (ty > 0.746 -> hoodEyebrowMat), corner lamp bezel (ty <= 0.746 -> spectacleMat), plus A-pillar badge & mirror
             // Wing[2]: lower front corner turn/park lens (cx < -1.88) + fender badge (cx > -1.10) -> chrome
@@ -1239,11 +1285,17 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             }
           } else {
             const adjPos = pos.slice();
-            // Tuck inner black door shut-face edges slightly inward so they never z-fight or bleed past outer paint
+            // Tuck inner black door shut-face edges & upper A-pillar Interior[13] slightly inward so they never bleed past outer paint
             if ((isFrontDoor && srcGi === 4) || (isRearDoor && srcGi === 5)) {
               for (let k = 0; k < adjPos.length; k += 3) {
                 if (Math.abs(adjPos[k + 2]) > 0.745) {
                   adjPos[k + 2] *= 0.986;
+                }
+              }
+            } else if (part.name === 'Interior' && srcGi === 13) {
+              for (let k = 0; k < adjPos.length; k += 3) {
+                if (adjPos[k + 1] > 0.76 && Math.abs(adjPos[k + 2]) > 0.67) {
+                  adjPos[k + 2] *= 0.94;
                 }
               }
             }
@@ -1303,7 +1355,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
 
       for (const part of meshBundle.parts) {
         if (part.name === meshBundle.wheel) continue;
-        // Skip flat taillight & front-light placeholder parts completely so sculpted curved optics never Z-fight
+        // Skip flat taillight/headlight placeholders, non-stock upper windscreen strip, and static parcel shelf
         if (part.name === 'stopaki.001' || part.name === 'light') continue;
         const isBonnet = part.name === 'bonnet_hi_ok';
         const isBoot = part.name === 'boot_hi_ok';
@@ -1312,6 +1364,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         const geoms = buildPartGeometries(part, 0.205);
         for (const { srcGi, cls, geo } of geoms) {
           if (part.name === 'Chassis' && cls === 'head') continue;
+          if (part.name === 'Interior' && srcGi === 10) continue;
           if (part.name === 'Chassis' && (cls === 'badgeMount' || cls === 'bayPaint')) {
             const mesh = new THREE.Mesh(geo, paintMat);
             if (!isSoftwareGl) mesh.castShadow = true;
@@ -1337,7 +1390,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           const isCornerAmberTurn = isWingPart && cls === 'amber';
           const isCornerChromeBezel = isWingPart && cls === 'cornerChrome';
           const isWingMirrorGlass = isWingPart && srcGi === 4;
-          const isWindscreenSunStrip = part.name === 'windscreen_hi_ok.003' && srcGi === 1;
 
           let mat: THREE.Material;
           if (cls === 'exhaust') mat = exhaustMat;
@@ -1351,7 +1403,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           else if (isCornerAmberTurn) mat = cornerAmberMat;
           else if (isCornerChromeBezel) mat = spectacleMat;
           else if (isWingMirrorGlass) mat = mirrorMat;
-          else if (isWindscreenSunStrip) mat = windshieldTintMat;
           else if (isChassisSpectacle || isChassisOuterSpectacle) mat = spectacleMat;
           else if (isHoodEyebrow || isFenderEyebrow) mat = hoodEyebrowMat;
           else mat = matMap[cls] ?? trimMat;
@@ -1377,7 +1428,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             cornerLampMeshes.push(mesh);
           }
           if (!isSoftwareGl) mesh.castShadow = cls !== 'glass';
-          if (mat === glassMat || mat === windshieldTintMat) mesh.renderOrder = 4;
+          if (mat === glassMat) mesh.renderOrder = 4;
           if (isBonnet) {
             mesh.position.set(-HOOD_HINGE.x, -HOOD_HINGE.y, -HOOD_HINGE.z);
             hoodPivot.add(mesh);
@@ -1626,36 +1677,115 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       bayOilCap.position.set(-0.115, 0.208, 0);
       bayCantGroup.add(bayOilCap);
 
-      // Intake manifold + K-126N carb on upper +Z side, tucked cleanly below hood
+      // Intake options on upper +Z side, tucked cleanly below hood:
+      // A) Stock K-126N + pancake "кастрюля"
+      const bayStockIntakeGroup = new THREE.Group();
       for (let c = 0; c < 4; c += 1) {
         const rx = -0.13 + c * 0.10;
         const runner = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.085, 10), aluMat);
         runner.rotation.x = Math.PI / 2;
         runner.position.set(rx, 0.125, 0.105);
-        bayCantGroup.add(runner);
+        bayStockIntakeGroup.add(runner);
       }
       const plenum = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 14), aluMat);
       plenum.rotation.z = Math.PI / 2;
       plenum.position.set(0.02, 0.128, 0.145);
-      bayCantGroup.add(plenum);
+      bayStockIntakeGroup.add(plenum);
+      bayCantGroup.add(bayStockIntakeGroup);
 
+      const bayStockCarbAirGroup = new THREE.Group();
       const carbTower = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.065, 16), aluMat);
       carbTower.rotation.x = THREE.MathUtils.degToRad(20);
       carbTower.position.set(0.02, 0.15, 0.11);
-      bayEngineGroup.add(carbTower);
+      bayStockCarbAirGroup.add(carbTower);
 
-      // Authentic dark gunmetal stepped pancake "кастрюля" air filter with 3 wingnuts + snorkel
       const airCleaner = createUzamAirCleanerGroup(airCleanerMat, chromeMat, aluMat, {
         scale: 0.94,
         snorkelYaw: 0.35,
       });
       airCleaner.position.set(0.02, 0.172, 0.11);
-      bayEngineGroup.add(airCleaner);
+      bayStockCarbAirGroup.add(airCleaner);
+      bayEngineGroup.add(bayStockCarbAirGroup);
 
-      // Cast-iron exhaust manifold & stamped pre-heat shroud (-Z passenger side)
+      // B) 2× Weber 40 DCOE / Dellorto DHLA horizontal twin carbs + 4 spun chrome trumpets
+      const bayTwinCarbGroup = new THREE.Group();
+      bayTwinCarbGroup.visible = false;
+      for (const pairX of [-0.075, 0.115]) {
+        const carbBody = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.072, 0.088), aluMat);
+        carbBody.position.set(pairX, 0.135, 0.155);
+        bayTwinCarbGroup.add(carbBody);
+        for (const dz of [-0.042, 0.042]) {
+          const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.017, 0.056, 16, 1, true), chromeMat);
+          stack.rotation.x = Math.PI / 2;
+          stack.position.set(pairX + dz, 0.135, 0.222);
+          bayTwinCarbGroup.add(stack);
+        }
+      }
+      const linkageRod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.32, 10), chromeMat);
+      linkageRod.rotation.z = Math.PI / 2;
+      linkageRod.position.set(0.02, 0.176, 0.155);
+      bayTwinCarbGroup.add(linkageRod);
+      bayCantGroup.add(bayTwinCarbGroup);
+
+      // C) 4-barrel ITB aluminum throttles + fuel rail + spun aluminum velocity stacks
+      const bayItbGroup = new THREE.Group();
+      bayItbGroup.visible = false;
+      for (let c = 0; c < 4; c += 1) {
+        const rx = -0.13 + c * 0.10;
+        const tb = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.018, 0.075, 14), aluMat);
+        tb.rotation.x = Math.PI / 2;
+        tb.position.set(rx, 0.132, 0.115);
+        bayItbGroup.add(tb);
+        const trumpet = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.019, 0.068, 16, 1, true), chromeMat);
+        trumpet.rotation.x = Math.PI / 2;
+        trumpet.position.set(rx, 0.132, 0.185);
+        bayItbGroup.add(trumpet);
+      }
+      const itbFuelRail = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.36, 12), htWireMat);
+      itbFuelRail.rotation.z = Math.PI / 2;
+      itbFuelRail.position.set(0.02, 0.155, 0.095);
+      bayItbGroup.add(itbFuelRail);
+      bayCantGroup.add(bayItbGroup);
+
+      // D) Single-point EFI plenum + fuel rail + cold-air elbow
+      const bayEfiGroup = new THREE.Group();
+      bayEfiGroup.visible = false;
+      for (let c = 0; c < 4; c += 1) {
+        const rx = -0.13 + c * 0.10;
+        const runner = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.088, 10), aluMat);
+        runner.rotation.x = Math.PI / 2;
+        runner.position.set(rx, 0.128, 0.11);
+        bayEfiGroup.add(runner);
+      }
+      const efiPlenum = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.36, 16), aluMat);
+      efiPlenum.rotation.z = Math.PI / 2;
+      efiPlenum.position.set(0.02, 0.134, 0.168);
+      bayEfiGroup.add(efiPlenum);
+      const efiRail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 10), chromeMat);
+      efiRail.rotation.z = Math.PI / 2;
+      efiRail.position.set(0.02, 0.158, 0.115);
+      bayEfiGroup.add(efiRail);
+      bayCantGroup.add(bayEfiGroup);
+
+      // Cast-iron exhaust manifold & stamped pre-heat shroud (-Z passenger side) vs tubular 4-2-1/4-1 header
       const exhShroud = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.062, 0.048), exhaustShieldMat);
       exhShroud.position.set(0.02, 0.105, -0.118);
       bayCantGroup.add(exhShroud);
+
+      const bayHeaderExhaustGroup = new THREE.Group();
+      bayHeaderExhaustGroup.visible = false;
+      for (let c = 0; c < 4; c += 1) {
+        const rx = -0.13 + c * 0.10;
+        const headerCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(rx, 0.118, -0.085),
+          new THREE.Vector3(rx * 0.85, 0.095, -0.145),
+          new THREE.Vector3(0.08, 0.01, -0.145),
+        ]);
+        bayHeaderExhaustGroup.add(
+          new THREE.Mesh(new THREE.TubeGeometry(headerCurve, 12, 0.013, 8, false), chromeMat)
+        );
+      }
+      bayCantGroup.add(bayHeaderExhaustGroup);
 
       // Distributor on lower front-right (-Z) + 4 red HT leads to angled spark plugs
       const distCap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.048, 18), distCapMat);
@@ -1732,6 +1862,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         chromeMat,
         rubberMat,
         trimMat,
+        cabinMat,
         paintMat,
         seatLeatherMat,
         plateLampLensMat,
@@ -1771,7 +1902,9 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         ];
         for (const wOff of wheelOffsets) {
           const wRoot = new THREE.Group();
-          wRoot.position.set(wOff.dx + center.x, center.y, wOff.mir ? -center.z : center.z);
+          const wx = wOff.dx + center.x;
+          const wy = center.y;
+          const wz = wOff.mir ? -center.z : center.z;
           for (const { srcGi, cls, geo } of wGeos) {
             // Skip native low-poly center dish/flange sub-groups (1, 4, 6) so sculpted 48-seg LatheGeometry wheel dish fits cleanly
             if (srcGi === 1 || srcGi === 4 || srcGi === 6) continue;
@@ -1790,9 +1923,38 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           lugRings.push(extraWheel.lugRing);
           centerDustCaps.push(extraWheel.centerDustCap);
 
-          wheelGroupRoot.add(wRoot);
+          if (wOff.dx === 0) {
+            const steerPivot = new THREE.Group();
+            steerPivot.position.set(wx, wy, wz);
+            steerPivot.add(wRoot);
+            wheelGroupRoot.add(steerPivot);
+            frontWheelSteerPivots.push(steerPivot);
+          } else {
+            wRoot.position.set(wx, wy, wz);
+            wheelGroupRoot.add(wRoot);
+          }
           wheelRoots.push(wRoot);
         }
+
+        // 5th matching full-size car wheel stowed flat inside trunk spare-wheel well (syncs automatically with wheel tuning!)
+        const spareRoot = new THREE.Group();
+        for (const { srcGi, cls, geo } of wGeos) {
+          if (srcGi === 1 || srcGi === 4 || srcGi === 6) continue;
+          const mat = matMap[cls] ?? trimMat;
+          const wMesh = new THREE.Mesh(geo, mat);
+          wMesh.position.set(-center.x, -center.y, -center.z);
+          spareRoot.add(wMesh);
+        }
+        const spareExtra = enhanceWheelAssembly(spareRoot, 1, rimMat, carDetailsMats);
+        wheelSteelGroups.push(spareExtra.steelGroup);
+        wheelAlloyGroups.push(spareExtra.alloyGroup);
+        hubCaps.push(spareExtra.hubCap);
+        lugRings.push(spareExtra.lugRing);
+        centerDustCaps.push(spareExtra.centerDustCap);
+        // Rotate -90deg around X so +Z hubcap/rim face points straight UP (+Y) inside the well
+        spareRoot.rotation.x = -Math.PI / 2;
+        spareRoot.scale.set(0.90, 0.90, 0.72);
+        spareWheelBuiltRoot = spareRoot;
       }
 
       const fasciaGroup = new THREE.Group();
@@ -2797,33 +2959,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       bootLockBezel.position.set(2.002 - BOOT_HINGE.x, 0.838 - BOOT_HINGE.y, 0);
       bootPivot.add(bootLockBezel);
 
-      // Recessed 3D Hatchback Cargo Bay (tucked cleanly inside rear sill & quarter walls, zero blocks protruding)
-      const cargoFloorMat = new THREE.MeshStandardMaterial({ color: 0x434c3b, roughness: 0.9, metalness: 0.04 });
-      const cargoTrimMat = new THREE.MeshStandardMaterial({ color: 0x262624, roughness: 0.86, metalness: 0.06 });
-      const cargoBayGroup = new THREE.Group();
-      const cargoFloor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.02, 1.14), cargoFloorMat);
-      cargoFloor.position.set(1.46, 0.468, 0);
-      cargoBayGroup.add(cargoFloor);
-      const rearSeatBack = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.44, 1.14), cargoTrimMat);
-      rearSeatBack.position.set(1.01, 0.70, 0);
-      rearSeatBack.rotation.z = -0.22;
-      cargoBayGroup.add(rearSeatBack);
-      const cargoRearSillWall = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.25, 0.74), cargoTrimMat);
-      cargoRearSillWall.position.set(1.91, 0.59, 0);
-      cargoBayGroup.add(cargoRearSillWall);
-      for (const zSign of [-1, 1]) {
-        const wheelArchInner = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.24, 0.18, 16, 1, false, 0, Math.PI),
-          cargoTrimMat
-        );
-        wheelArchInner.rotation.x = Math.PI / 2;
-        wheelArchInner.position.set(1.25, 0.47, zSign * 0.49);
-        cargoBayGroup.add(wheelArchInner);
-        const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.24, 0.028), cargoTrimMat);
-        sidePanel.position.set(1.43, 0.59, zSign * 0.55);
-        cargoBayGroup.add(sidePanel);
-      }
-      carBodyGroup.add(cargoBayGroup);
+      // Body-colored Kombi cargo deck, recessed spare-wheel well & folding seat are built inside addRearBenchAndFuelHatch()
 
       // Twin telescopic hatch support struts anchored along C-pillar jambs
       const trunkStruts: { mesh: THREE.Mesh; zSign: number }[] = [];
@@ -2987,15 +3123,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       antennaMast.position.set(-0.92, 1.24, -0.67);
       fasciaGroup.add(antennaMast);
 
-      // Rear Plate
-      const plateMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.42, 0.105),
-        new THREE.MeshBasicMaterial({ map: plateTex })
-      );
-      plateMesh.position.set(2.065, 0.56, 0);
-      plateMesh.rotation.y = Math.PI / 2;
-      fasciaGroup.add(plateMesh);
-
       const driveshaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.5, 16), trimMat);
       driveshaft.rotation.z = Math.PI / 2;
       driveshaft.position.set(0.25, 0.28, 0);
@@ -3004,7 +3131,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       rearDiff.position.set(1.01, 0.295, 0);
       fasciaGroup.add(rearDiff);
 
-      // Enriched chrome window moldings, hood spine crease, cowl vent, rear bumper cushions/lamps, polished tailpipe, and LHD interior details
+      // Enriched chrome window moldings, hood spine crease, cowl vent, rear bumper cushions/lamps, polished tailpipe, LHD interior, folding Kombi bench & hinged fuel filler hatch
       addChromeWindowAndBodyTrim(
         fasciaGroup,
         { bootPivot, bootHinge: BOOT_HINGE },
@@ -3017,7 +3144,16 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         carDetailsMats
       );
       addRearBumperAndExhaustDetails(fasciaGroup, carDetailsMats);
-      addInteriorCabinDetails(carBodyGroup, carDetailsMats);
+      const cabinRefs = addInteriorCabinDetails(
+        carBodyGroup,
+        { doorLfPivot, doorLfHinge: DOOR_LF_HINGE },
+        carDetailsMats
+      );
+      addWheelhouseAndValanceLiners(carBodyGroup, carDetailsMats);
+      const rearFuelRefs = addRearBenchAndFuelHatch(carBodyGroup, plateTex, carDetailsMats, paintMeshes);
+      if (spareWheelBuiltRoot) {
+        rearFuelRefs.spareWheelMount.add(spareWheelBuiltRoot);
+      }
 
       const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, opacity: 0 });
       const cutoffFlameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.2, 10), flameMat);
@@ -3251,6 +3387,10 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       let hoodAngleSmooth = 0;
       let bootAngleSmooth = 0;
       let doorAngleSmooth = 0;
+      let benchFoldSmooth = 0;
+      let spareAngleSmooth = 0;
+      let fuelAngleSmooth = 0;
+      let wheelSteerSmooth = 0;
       let wiperClock = -Math.PI / 2;
       let needsRender = true;
 
@@ -3497,6 +3637,22 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         frontPlate.position.x = layout.showAzlkBumper ? -2.104 : -2.096;
         for (const bs of bumperSignalGroups) bs.visible = layout.showBumperSignals;
 
+        // Live under-hood induction & exhaust hardware sync
+        const eng = propsRef.current.engine;
+        const indMode = eng?.induction ?? 'carb';
+        const isTwin = indMode === 'carb' && Boolean(eng?.tuning.twinCarb);
+        const isItb = indMode === 'itb';
+        const isEfi = indMode === 'injector';
+        const isStockCarb = !isTwin && !isItb && !isEfi;
+        bayStockIntakeGroup.visible = isStockCarb;
+        bayStockCarbAirGroup.visible = isStockCarb;
+        bayTwinCarbGroup.visible = isTwin;
+        bayItbGroup.visible = isItb;
+        bayEfiGroup.visible = isEfi;
+        const isHeaderExhaust = eng?.exhaust === '421' || eng?.exhaust === '41';
+        exhShroud.visible = !isHeaderExhaust;
+        bayHeaderExhaustGroup.visible = isHeaderExhaust;
+
         applyPaint();
         needsRender = true;
       };
@@ -3560,6 +3716,10 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           hoodOpen: isHoodOpen,
           bootOpen: isBootOpen,
           doorOpen: isDoorOpen,
+          rearFolded: isRearFolded,
+          spareOpen: isSpareOpen,
+          fuelOpen: isFuelOpen,
+          wheelTurn: turnLock,
           suspDrop: dropId,
         } = propsRef.current;
         const speedMs = live.speedMs || 0;
@@ -3643,6 +3803,84 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         if (Math.abs(targetDoor - doorAngleSmooth) > 0.002) {
           doorAngleSmooth = THREE.MathUtils.damp(doorAngleSmooth, targetDoor, 6.8, dt);
           doorLfPivot.rotation.y = doorAngleSmooth;
+          needsRender = true;
+        }
+
+        // Smooth flat-folding Kombi rear bench seat + side latches + stowing parcel shelf
+        const targetFold = isRearFolded ? 1 : 0;
+        if (Math.abs(targetFold - benchFoldSmooth) > 0.002) {
+          benchFoldSmooth = THREE.MathUtils.damp(benchFoldSmooth, targetFold, 6.2, dt);
+          rearFuelRefs.rearCushionPivot.rotation.z = benchFoldSmooth * 1.54;
+          rearFuelRefs.rearBackPivot.rotation.z = -0.22 + benchFoldSmooth * (Math.PI * 0.5 + 0.22);
+          for (const lever of rearFuelRefs.latchLevers) {
+            lever.rotation.z = benchFoldSmooth * 0.48;
+          }
+          // Parcel shelf ("полка") smoothly drops & tucks down into the floor as the bench folds
+          rearFuelRefs.cargoShelfGroup.position.y = -benchFoldSmooth * 0.46;
+          rearFuelRefs.cargoShelfGroup.rotation.z = benchFoldSmooth * 0.28;
+          rearFuelRefs.cargoShelfGroup.visible = benchFoldSmooth < 0.72;
+          needsRender = true;
+        }
+
+        // Smooth hinged spare-wheel floor hatch lid ("лючок под запаску") + support stay rod
+        const targetSpare = isSpareOpen ? 1.08 : 0;
+        if (Math.abs(targetSpare - spareAngleSmooth) > 0.002) {
+          spareAngleSmooth = THREE.MathUtils.damp(spareAngleSmooth, targetSpare, 7.2, dt);
+          rearFuelRefs.spareHatchPivot.rotation.z = spareAngleSmooth;
+          rearFuelRefs.sparePropRod.visible = spareAngleSmooth > 0.22;
+          needsRender = true;
+        }
+
+        // Smooth spring-hinged rear license plate concealing chrome fuel filler cap
+        const targetFuel = isFuelOpen ? -1.48 : 0;
+        if (Math.abs(targetFuel - fuelAngleSmooth) > 0.002) {
+          fuelAngleSmooth = THREE.MathUtils.damp(fuelAngleSmooth, targetFuel, 8, dt);
+          rearFuelRefs.fuelPlatePivot.rotation.z = fuelAngleSmooth;
+          needsRender = true;
+        }
+
+        // Animated interior gearshift lever throw per active gear + synchronized steering wheel & front wheel steer
+        const gVal = live.gear || 0;
+        const targetShiftZ =
+          gVal === 1 || gVal === 3 || gVal === 5 ? 0.11 : gVal === 2 || gVal === 4 || gVal === -1 ? -0.11 : 0;
+        const targetShiftX =
+          gVal === 1 || gVal === 2 ? -0.075 : gVal === 5 || gVal === -1 ? 0.085 : 0;
+        if (
+          Math.abs(cabinRefs.shiftPivot.rotation.z - targetShiftZ) > 0.002 ||
+          Math.abs(cabinRefs.shiftPivot.rotation.x - targetShiftX) > 0.002
+        ) {
+          cabinRefs.shiftPivot.rotation.z = THREE.MathUtils.damp(
+            cabinRefs.shiftPivot.rotation.z,
+            targetShiftZ,
+            12,
+            dt
+          );
+          cabinRefs.shiftPivot.rotation.x = THREE.MathUtils.damp(
+            cabinRefs.shiftPivot.rotation.x,
+            targetShiftX,
+            12,
+            dt
+          );
+          needsRender = true;
+        }
+        const manualSteer = turnLock === 'left' ? 1.35 : turnLock === 'right' ? -1.35 : 0;
+        const rawSteer = Math.abs(live.steeringRad || 0) > 0.02 ? (live.steeringRad || 0) : manualSteer;
+        const targetSteer = clamp(rawSteer, -2.5, 2.5);
+        if (Math.abs(cabinRefs.steeringSpinGroup.rotation.z - targetSteer) > 0.002) {
+          cabinRefs.steeringSpinGroup.rotation.z = THREE.MathUtils.damp(
+            cabinRefs.steeringSpinGroup.rotation.z,
+            targetSteer,
+            10,
+            dt
+          );
+          needsRender = true;
+        }
+        const targetWheelYaw = clamp(targetSteer * 0.28, -0.52, 0.52);
+        if (Math.abs(wheelSteerSmooth - targetWheelYaw) > 0.002) {
+          wheelSteerSmooth = THREE.MathUtils.damp(wheelSteerSmooth, targetWheelYaw, 10, dt);
+          for (const sp of frontWheelSteerPivots) {
+            sp.rotation.y = wheelSteerSmooth;
+          }
           needsRender = true;
         }
 
@@ -3813,81 +4051,203 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
 
     useEffect(() => {
       apiRef.current?.applyState();
-    }, [env, bodyColorId, facelift, suspDrop, lights, partStyles, dynoRollers, hoodOpen, bootOpen, doorOpen]);
+    }, [
+      env,
+      bodyColorId,
+      facelift,
+      suspDrop,
+      lights,
+      partStyles,
+      engine,
+      dynoRollers,
+      hoodOpen,
+      bootOpen,
+      doorOpen,
+      rearFolded,
+      spareOpen,
+      fuelOpen,
+      wheelTurn,
+    ]);
 
     const currentColor = BODY_COLORS.find((c) => c.id === bodyColorId) ?? BODY_COLORS[0];
 
     const boxHeight =
       heightClass ?? (compact ? 'h-[210px]' : 'h-[230px] sm:h-[260px] lg:h-[265px]');
     const fillParent = boxHeight.includes('h-full');
+    const activePartsCount =
+      (hoodOpen ? 1 : 0) +
+      (bootOpen ? 1 : 0) +
+      (doorOpen ? 1 : 0) +
+      (rearFolded ? 1 : 0) +
+      (spareOpen ? 1 : 0) +
+      (fuelOpen ? 1 : 0) +
+      (wheelTurn !== 'center' ? 1 : 0);
+
+    const renderBodyButtons = (extraClass = '') => (
+      <>
+        <button
+          type="button"
+          data-active={hoodOpen}
+          data-testid="btn-toggle-hood"
+          onClick={() => setHoodOpen((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Открыть / закрыть капот УЗАМ-412"
+        >
+          {hoodOpen ? 'Капот: ОТКР' : 'Капот'}
+        </button>
+        <button
+          type="button"
+          data-active={doorOpen}
+          data-testid="btn-toggle-door"
+          onClick={() => setDoorOpen((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Открыть / закрыть водительскую дверь"
+        >
+          {doorOpen ? 'Дверь: ОТКР' : 'Дверь'}
+        </button>
+        <button
+          type="button"
+          data-active={bootOpen}
+          data-testid="btn-toggle-boot"
+          onClick={() => setBootOpen((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Открыть / закрыть пятую дверь багажника"
+        >
+          {bootOpen ? 'Багажник: ОТКР' : 'Багажник'}
+        </button>
+        <button
+          type="button"
+          data-active={spareOpen}
+          data-testid="btn-toggle-spare"
+          onClick={() => setSpareOpen((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Открыть лючок запаски в полу багажника"
+        >
+          {spareOpen ? 'Запаска: ОТКР' : 'Запаска'}
+        </button>
+        <button
+          type="button"
+          data-active={rearFolded}
+          data-testid="btn-toggle-bench"
+          onClick={() => setRearFolded((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Сложить задний диван ИЖ-2125 «Комби» в нишу ровного пола"
+        >
+          {rearFolded ? 'Диван: В ПОЛ' : 'Диван'}
+        </button>
+        <button
+          type="button"
+          data-active={fuelOpen}
+          data-testid="btn-toggle-fuel"
+          onClick={() => setFuelOpen((v) => !v)}
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Откинуть задний номер и открыть лючок бензобака"
+        >
+          {fuelOpen ? 'Лючок: ОТКР' : 'Бензобак'}
+        </button>
+        <button
+          type="button"
+          data-active={wheelTurn !== 'center'}
+          data-testid="btn-toggle-steer"
+          onClick={() =>
+            setWheelTurn((v) => (v === 'center' ? 'left' : v === 'left' ? 'right' : 'center'))
+          }
+          className={`izh-btn px-1.5 py-0.5 text-[9.5px] ${extraClass}`}
+          title="Повернуть передние колёса и руль"
+        >
+          {wheelTurn === 'left' ? 'Колёса: ↺' : wheelTurn === 'right' ? 'Колёса: ↻' : 'Колёса'}
+        </button>
+      </>
+    );
+
+    const fsButton = (
+      <button
+        type="button"
+        data-testid="btn-fullscreen"
+        data-active={isFullscreen}
+        onClick={() => setIsFullscreen((v) => !v)}
+        className="izh-btn h-[22px] w-[22px] shrink-0 p-0 text-[11px] leading-none"
+        aria-label={isFullscreen ? 'Свернуть из полноэкранного режима (Esc)' : 'Открыть во весь экран'}
+        title={isFullscreen ? 'Свернуть (Esc)' : 'Во весь экран'}
+      >
+        {isFullscreen ? '✕' : '⛶'}
+      </button>
+    );
 
     return (
-      <div className={`flex flex-col gap-1.5 ${fillParent ? 'h-full min-h-0' : ''}`}>
+      <div
+        className={
+          isFullscreen
+            ? 'fixed inset-0 z-50 flex flex-col gap-1.5 bg-[#f4efe6] p-2.5 sm:p-3'
+            : `flex flex-col gap-1.5 ${fillParent ? 'h-full min-h-0' : ''}`
+        }
+      >
         <div
           className={`relative w-full overflow-hidden border-2 border-[#2b2b2b] bg-[#d8d3c5] ${
-            fillParent ? 'min-h-[190px] flex-1' : boxHeight
+            isFullscreen ? 'min-h-[240px] flex-1' : fillParent ? 'min-h-[190px] flex-1' : boxHeight
           }`}
         >
           <div ref={mountRef} className="absolute inset-0 overflow-hidden" />
 
-          {/* Camera preset pills (top-left) */}
-          {!hideViewBar && (
-            <div className="absolute left-2 top-2 flex flex-wrap gap-1">
-              {(
-                [
-                  ['q34', '3/4'],
-                  ['side', 'Профиль'],
-                  ['front', 'Анфас'],
-                  ['rear', 'Корма'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-active={camView === id}
-                  onClick={() => {
-                    setCamView(id);
-                    apiRef.current?.setView(id);
-                  }}
-                  className="izh-btn px-1.5 py-0.5 text-[9.5px]"
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                data-active={hoodOpen}
-                data-testid="btn-toggle-hood"
-                onClick={() => setHoodOpen((v) => !v)}
-                className="izh-btn px-1.5 py-0.5 text-[9.5px]"
-                title="Открыть / закрыть капот УЗАМ-412"
-              >
-                {hoodOpen ? 'Капот: ОТКР' : 'Капот'}
-              </button>
-              <button
-                type="button"
-                data-active={bootOpen}
-                data-testid="btn-toggle-boot"
-                onClick={() => setBootOpen((v) => !v)}
-                className="izh-btn px-1.5 py-0.5 text-[9.5px]"
-                title="Открыть / закрыть пятую дверь багажника"
-              >
-                {bootOpen ? 'Багажник: ОТКР' : 'Багажник'}
-              </button>
-              <button
-                type="button"
-                data-active={doorOpen}
-                data-testid="btn-toggle-door"
-                onClick={() => setDoorOpen((v) => !v)}
-                className="izh-btn px-1.5 py-0.5 text-[9.5px]"
-                title="Открыть / закрыть водительскую дверь"
-              >
-                {doorOpen ? 'Дверь: ОТКР' : 'Дверь'}
-              </button>
+          {/* Clean camera preset bar (top-left) & aligned tools/fullscreen (top-right) */}
+          {!hideViewBar ? (
+            <div className="pointer-events-none absolute left-2 top-2 right-2 flex items-center justify-between gap-1">
+              <div className="pointer-events-auto flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ['q34', '3/4'],
+                    ['side', 'Профиль'],
+                    ['front', 'Анфас'],
+                    ['rear', 'Корма'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-active={camView === id}
+                    onClick={() => {
+                      setCamView(id);
+                      apiRef.current?.setView(id);
+                    }}
+                    className="izh-btn h-[22px] px-1.5 py-0 text-[9.5px] leading-none"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pointer-events-auto flex items-center gap-1">
+                {/* Compact mode keeps body controls tucked into a clean toggle drawer in top-right */}
+                {compact && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      data-active={partsMenuOpen || activePartsCount > 0}
+                      data-testid="btn-parts-drawer"
+                      onClick={() => setPartsMenuOpen((v) => !v)}
+                      className="izh-btn h-[22px] px-2 py-0 text-[9.5px] leading-none"
+                      title="Открыть узлы кузова и салона"
+                    >
+                      <span>{activePartsCount > 0 ? `Узлы (${activePartsCount})` : 'Узлы'}</span>
+                      <span className="text-[7px] leading-none">▼</span>
+                    </button>
+                    {partsMenuOpen && (
+                      <div className="absolute right-0 top-full z-20 mt-1 grid w-[196px] grid-cols-2 gap-1 border-2 border-[#2b2b2b] bg-[#fbf8f1] p-1.5 shadow-[2px_2px_0_#2b2b2b]">
+                        {renderBodyButtons('w-full justify-center')}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {fsButton}
+              </div>
+            </div>
+          ) : (
+            <div className="pointer-events-none absolute right-2 top-2 flex items-center">
+              <div className="pointer-events-auto">{fsButton}</div>
             </div>
           )}
 
-          {/* Paint Swatches inside scene corner */}
+          {/* Paint Swatches inside scene bottom-left corner */}
           {!hideColorBar && onBodyColorChange && (
             <div className="absolute bottom-2 left-2 flex items-center gap-1 border border-[#2b2b2b] bg-[#fbf8f1] px-1.5 py-1">
               {BODY_COLORS.map((col) => (
@@ -3908,6 +4268,16 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             </div>
           )}
         </div>
+
+        {/* Dedicated non-overlapping body & interior dock right below viewport in main Garage view */}
+        {!hideViewBar && !compact && (
+          <div className="flex flex-wrap items-center gap-1 border border-[#2b2b2b]/35 bg-[#f4efe6] px-1.5 py-1">
+            <span className="mr-1 font-mono text-[9px] font-bold uppercase text-[#6b6353]">
+              Кузов:
+            </span>
+            {renderBodyButtons()}
+          </div>
+        )}
 
         {/* Caption */}
         {!hideColorBar && (

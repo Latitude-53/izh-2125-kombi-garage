@@ -226,7 +226,7 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                     data-testid={`tune-3d-mode-${mode}`}
                     data-active={stage3d === mode}
                     onClick={() => setStage3d(mode)}
-                    className="izh-btn px-1.5 py-0.5 text-[9px]"
+                    className="izh-btn h-[22px] px-1.5 py-0 text-[9px] leading-none"
                   >
                     {label}
                   </button>
@@ -244,6 +244,7 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                   suspDrop={cfg.suspDrop}
                   lights={lights}
                   partStyles={partStyles}
+                  engine={cfg.engine}
                   liveRef={liveRef}
                   onBodyColorChange={onBodyColorChange}
                   heightClass={stage3d === 'split' ? 'h-[168px] shrink-0' : 'h-[190px] shrink-0'}

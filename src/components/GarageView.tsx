@@ -160,6 +160,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
 }) => {
   const [stageMode, setStageMode] = useState<GarageStageMode>('3d');
   const [explode3d, setExplode3d] = useState(0);
+  const [envMenuOpen, setEnvMenuOpen] = useState(false);
 
   const isAt = gearbox.type === 'at';
   const gearButtons: { g: number; label: string }[] = isAt
@@ -181,6 +182,8 @@ export const GarageView: React.FC<GarageViewProps> = ({
     { label: 'Износ ДВС', val: Math.round(snap.wearPct), color: snap.wearPct > 60 ? '#c1272d' : '#6b6353' },
   ];
 
+  const activeEnvLabel = ENV_OPTIONS.find((opt) => opt.id === env)?.label ?? 'Трасса';
+
   return (
     <div className="izh-spine-gutter grid grid-cols-1 lg:h-full lg:min-h-0 lg:grid-cols-2">
       {/* LEFT PAGE: 3D Showcase + 3D Engine + 1973 Dashboard Cluster */}
@@ -191,7 +194,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 p-2.5 sm:p-3">
-          {/* Stage Mode & Environment Strip */}
+          {/* Stage Mode & Compact Environment Selector */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1">
               {(
@@ -206,7 +209,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   type="button"
                   data-active={stageMode === id}
                   onClick={() => setStageMode(id)}
-                  className="izh-btn px-2 py-0.5 text-[9.5px]"
+                  className="izh-btn h-6 px-2 py-0 text-[9.5px] leading-none"
                 >
                   {label}
                 </button>
@@ -214,21 +217,40 @@ export const GarageView: React.FC<GarageViewProps> = ({
             </div>
 
             {stageMode !== 'cutaway' ? (
-              <div className="flex flex-wrap items-center gap-1">
-                {ENV_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    data-active={env === opt.id}
-                    onClick={() => onEnvChange(opt.id)}
-                    className="izh-btn px-1.5 py-0.5 text-[9px]"
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="relative flex items-center">
+                <button
+                  type="button"
+                  data-active={envMenuOpen}
+                  data-testid="btn-env-picker"
+                  onClick={() => setEnvMenuOpen((v) => !v)}
+                  className="izh-btn h-6 px-2 py-0 text-[9.5px] leading-none"
+                  title="Выбрать локацию и погоду"
+                >
+                  <span>Сцена: {activeEnvLabel}</span>
+                  <span className="text-[7px] leading-none">▼</span>
+                </button>
+                {envMenuOpen && (
+                  <div className="absolute right-0 top-full z-30 mt-1 grid w-[224px] grid-cols-2 gap-1 border-2 border-[#2b2b2b] bg-[#fbf8f1] p-1.5 shadow-[2px_2px_0_#2b2b2b]">
+                    {ENV_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-active={env === opt.id}
+                        data-testid={`env-opt-${opt.id}`}
+                        onClick={() => {
+                          onEnvChange(opt.id);
+                          setEnvMenuOpen(false);
+                        }}
+                        className="izh-btn w-full justify-center px-1.5 py-1 text-[9.5px]"
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex items-center gap-2 font-mono text-[9.5px]">
+              <div className="flex h-6 items-center gap-2 font-mono text-[9.5px]">
                 <span className="font-bold text-[#6b6353]">Разборка:</span>
                 <div className="w-24">
                   <input
@@ -255,6 +277,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                 suspDrop={cfg.suspDrop}
                 lights={lights}
                 partStyles={partStyles}
+                engine={cfg.engine}
                 liveRef={liveRef}
                 onBodyColorChange={onBodyColorChange}
                 heightClass="h-full min-h-[190px]"
@@ -281,6 +304,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   suspDrop={cfg.suspDrop}
                   lights={lights}
                   partStyles={partStyles}
+                  engine={cfg.engine}
                   liveRef={liveRef}
                   heightClass="h-full min-h-[195px]"
                 />

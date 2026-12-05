@@ -661,32 +661,44 @@ export function makeContactShadowTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
 
-  // Soft outer ambient footprint
-  const bodyGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 18, w * 0.5, h * 0.5, w * 0.48);
-  bodyGrad.addColorStop(0, 'rgba(0,0,0,0.44)');
-  bodyGrad.addColorStop(0.58, 'rgba(0,0,0,0.22)');
-  bodyGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  // Soft outer ambient footprint centered around (w*0.5, h*0.5) so alpha hits 0 well inside edges
   ctx.save();
-  ctx.scale(1, 0.52);
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.scale(1, 0.48);
+  const bodyGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, w * 0.44);
+  bodyGrad.addColorStop(0, 'rgba(0,0,0,0.46)');
+  bodyGrad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+  bodyGrad.addColorStop(0.86, 'rgba(0,0,0,0.06)');
+  bodyGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = bodyGrad;
-  ctx.fillRect(0, 0, w, h / 0.52);
+  ctx.beginPath();
+  ctx.arc(0, 0, w * 0.44, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
-  // Inner dark underbody sill core + 4 tire contact patches (front ~ x=0.22, rear ~ x=0.78)
-  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  // Inner dark underbody sill core + 4 tire contact patches (front ~ x=0.22, rear ~ x=0.77)
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.scale(1, 0.52);
+  const coreGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, w * 0.34);
+  coreGrad.addColorStop(0, 'rgba(0,0,0,0.54)');
+  coreGrad.addColorStop(0.75, 'rgba(0,0,0,0.34)');
+  coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = coreGrad;
   ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.5, w * 0.34, h * 0.25, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, w * 0.34, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
-  for (const wx of [w * 0.22, w * 0.77]) {
-    for (const wy of [h * 0.24, h * 0.76]) {
-      const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, 22);
+  for (const wx of [w * 0.23, w * 0.76]) {
+    for (const wy of [h * 0.25, h * 0.75]) {
+      const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, 20);
       wg.addColorStop(0, 'rgba(0,0,0,0.82)');
-      wg.addColorStop(0.55, 'rgba(0,0,0,0.42)');
+      wg.addColorStop(0.55, 'rgba(0,0,0,0.38)');
       wg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = wg;
       ctx.beginPath();
-      ctx.arc(wx, wy, 22, 0, Math.PI * 2);
+      ctx.arc(wx, wy, 20, 0, Math.PI * 2);
       ctx.fill();
     }
   }
