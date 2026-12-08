@@ -22,6 +22,7 @@ import {
 } from './studioEnv';
 import {
   addChromeWindowAndBodyTrim,
+  addExteriorStyleExtras,
   addHoodAndCowlDetails,
   addInteriorCabinDetails,
   addRearBenchAndFuelHatch,
@@ -561,13 +562,80 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         rollersGroup.add(chock);
       }
 
-      // Rear tension tie-down straps anchoring car to floor eyes
+      // Rear & front tension tie-down straps anchoring car to dyno floor eyes
       const strapMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.72, metalness: 0.05 });
       for (const zSign of [-1, 1]) {
         const strap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.015, 0.045), strapMat);
         strap.position.set(2.42, 0.18, zSign * 0.44);
         strap.rotation.z = -0.34;
         rollersGroup.add(strap);
+
+        const frontStrap = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.015, 0.042), strapMat);
+        frontStrap.position.set(-2.24, 0.17, zSign * 0.46);
+        frontStrap.rotation.z = 0.34;
+        rollersGroup.add(frontStrap);
+      }
+
+      // Rolling-road front cooling blower fan stand with spinning aluminum impeller
+      const dynoBlowerCart = new THREE.Group();
+      dynoBlowerCart.position.set(-3.05, 0, 0.22);
+      dynoBlowerCart.rotation.y = 0.12;
+      const blowerFrameMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.42, metalness: 0.25 });
+      const blowerSteelMat = new THREE.MeshStandardMaterial({ color: 0x2a3037, roughness: 0.55, metalness: 0.65 });
+      const blowerBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.54), blowerSteelMat);
+      blowerBase.position.y = 0.055;
+      dynoBlowerCart.add(blowerBase);
+      for (const cx of [-0.18, 0.18]) {
+        for (const cz of [-0.22, 0.22]) {
+          const caster = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12), chockMat);
+          caster.rotation.x = Math.PI / 2;
+          caster.position.set(cx, 0.036, cz);
+          dynoBlowerCart.add(caster);
+        }
+      }
+      for (const sz of [-0.24, 0.24]) {
+        const upright = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.52, 0.032), blowerSteelMat);
+        upright.position.set(0, 0.32, sz);
+        dynoBlowerCart.add(upright);
+      }
+      const blowerDrum = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 0.24, 24, 1, true),
+        blowerFrameMat
+      );
+      blowerDrum.rotation.z = Math.PI / 2;
+      blowerDrum.position.set(0, 0.46, 0);
+      dynoBlowerCart.add(blowerDrum);
+      const blowerRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 8, 24), blowerSteelMat);
+      blowerRim.rotation.y = Math.PI / 2;
+      blowerRim.position.set(0.12, 0.46, 0);
+      dynoBlowerCart.add(blowerRim);
+
+      const dynoBlowerImpeller = createCoolingFanGroup(6, 0.21, spokeMat, blowerSteelMat);
+      dynoBlowerImpeller.position.set(0.02, 0.46, 0);
+      dynoBlowerCart.add(dynoBlowerImpeller);
+      rollersGroup.add(dynoBlowerCart);
+
+      // Pooled subtle rear tire smoke puffs during high-RPM dyno pull
+      interface DynoTireSmokePuff {
+        mesh: THREE.Mesh;
+        mat: THREE.MeshBasicMaterial;
+        age: number;
+        life: number;
+        zSide: number;
+      }
+      const dynoTireSmoke: DynoTireSmokePuff[] = [];
+      const tireSmokeGeo = new THREE.SphereGeometry(0.09, 8, 8);
+      for (let i = 0; i < 4; i += 1) {
+        const tsMat = new THREE.MeshBasicMaterial({
+          color: 0xd8dce0,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        const tsMesh = new THREE.Mesh(tireSmokeGeo, tsMat);
+        tsMesh.visible = false;
+        rollersGroup.add(tsMesh);
+        dynoTireSmoke.push({ mesh: tsMesh, mat: tsMat, age: i * 0.25, life: 1.0, zSide: i % 2 === 0 ? -1 : 1 });
       }
 
       // Corrugated exhaust fume extraction hose connected directly to right-side tailpipe (1.98, 0.34, -0.395)
@@ -942,6 +1010,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       const frontWheelSteerPivots: THREE.Group[] = [];
       const wheelSteelGroups: THREE.Group[] = [];
       const wheelAlloyGroups: THREE.Group[] = [];
+      const caliperGroups: THREE.Group[] = [];
       const hubCaps: THREE.Mesh[] = [];
       const lugRings: THREE.Group[] = [];
       const centerDustCaps: THREE.Mesh[] = [];
@@ -1036,9 +1105,9 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
               out.push({ srcGi, cls: sub.cls, geo });
             }
           } else if (part.name === 'Chassis' && srcGi === 0) {
-            // Split Chassis[0] rear mudflap rivets -> trim rubber, and front center grille badge mount -> badgeMount (hidden on non-1973 grilles)
+            // Omit overlapping native Chassis[0] mudflap fragments (clean front+rear flaps added by addExteriorStyleExtras),
+            // and split front center grille badge mount -> badgeMount (hidden on non-1973 grilles)
             const bodyIdx: number[] = [];
-            const mudIdx: number[] = [];
             const badgeMountIdx: number[] = [];
             for (let i = 0; i < srcIdx.length; i += 3) {
               const a = srcIdx[i];
@@ -1048,7 +1117,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
               const ty = (pos[a * 3 + 1] + pos[b * 3 + 1] + pos[c * 3 + 1]) / 3;
               const tz = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
               if (tx > 1.47 && tx < 1.54 && ty < 0.23 && Math.abs(tz) > 0.48) {
-                mudIdx.push(a, b, c);
+                continue;
               } else if (tx < -1.95 && ty > 0.55 && Math.abs(tz) < 0.05) {
                 badgeMountIdx.push(a, b, c);
               } else {
@@ -1057,7 +1126,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             }
             for (const sub of [
               { cls: 'paint', idx: bodyIdx },
-              { cls: 'trim', idx: mudIdx },
               { cls: 'badgeMount', idx: badgeMountIdx },
             ]) {
               if (!sub.idx.length) continue;
@@ -1353,6 +1421,21 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       const chassisBayPaintMeshes: THREE.Mesh[] = [];
       const bumperOverriderMeshes: THREE.Mesh[] = [];
 
+      const paperEdgesMat = new THREE.LineBasicMaterial({
+        color: 0x1e2124,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const paperEdgesMeshes: THREE.LineSegments[] = [];
+      const attachPaperEdge = (geo: THREE.BufferGeometry, parent: THREE.Object3D, offset?: THREE.Vector3) => {
+        const edgeGeo = new THREE.EdgesGeometry(geo, 28);
+        const lines = new THREE.LineSegments(edgeGeo, paperEdgesMat);
+        if (offset) lines.position.copy(offset);
+        lines.visible = false;
+        parent.add(lines);
+        paperEdgesMeshes.push(lines);
+      };
+
       for (const part of meshBundle.parts) {
         if (part.name === meshBundle.wheel) continue;
         // Skip flat taillight/headlight placeholders, non-stock upper windscreen strip, and static parcel shelf
@@ -1361,9 +1444,11 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         const isBoot = part.name === 'boot_hi_ok';
         const isDoorLf = part.name === 'door_lf_hi_ok';
         const isWingPart = part.name === 'wing_rf_hi_ok.003' || part.name === 'wing_lf_hi_ok.003';
+        const isBumperPart = part.name === 'bump_front_hi_ok' || part.name === 'bump_rear_hi_ok';
         const geoms = buildPartGeometries(part, 0.205);
         for (const { srcGi, cls, geo } of geoms) {
           if (part.name === 'Chassis' && cls === 'head') continue;
+          if (part.name === 'Chassis' && srcGi === 10) continue;
           if (part.name === 'Interior' && srcGi === 10) continue;
           if (part.name === 'Chassis' && (cls === 'badgeMount' || cls === 'bayPaint')) {
             const mesh = new THREE.Mesh(geo, paintMat);
@@ -1380,7 +1465,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           const isChassisUnderHood = part.name === 'Chassis' && srcGi === 5;
           const isChassisRad = part.name === 'Chassis' && srcGi === 7;
           const isChassisRev = part.name === 'Chassis' && srcGi === 8;
-          const isNativeMudflap = part.name === 'Chassis' && srcGi === 10;
           const isChassisSpectacle = part.name === 'Chassis' && (srcGi === 13 || srcGi === 14);
           const isChassisOuterSpectacle = part.name === 'Chassis' && cls === 'spectacle';
           const isHoodEyebrow = isBonnet && srcGi === 1;
@@ -1397,7 +1481,6 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           else if (isChassisUnderHood) mat = trimMat;
           else if (isChassisRad) mat = radMat;
           else if (isChassisRev) mat = reverseMat;
-          else if (isNativeMudflap) mat = trimMat;
           else if (isBootBadge) mat = izh1500Mat;
           else if (isCornerWhitePark) mat = cornerParkMat;
           else if (isCornerAmberTurn) mat = cornerAmberMat;
@@ -1440,6 +1523,9 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             doorLfPivot.add(mesh);
           } else {
             carBodyGroup.add(mesh);
+            if (isBumperPart) {
+              attachPaperEdge(geo, carBodyGroup);
+            }
           }
         }
       }
@@ -1452,6 +1538,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         if (!isSoftwareGl) mesh.castShadow = true;
         paintMeshes.push(mesh);
         carBodyGroup.add(mesh);
+        attachPaperEdge(g, carBodyGroup);
       }
 
       if (doorLfPaintGeos.length) {
@@ -1463,6 +1550,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           mesh.position.set(-DOOR_LF_HINGE.x, -DOOR_LF_HINGE.y, -DOOR_LF_HINGE.z);
           paintMeshes.push(mesh);
           doorLfPivot.add(mesh);
+          attachPaperEdge(g, doorLfPivot, new THREE.Vector3(-DOOR_LF_HINGE.x, -DOOR_LF_HINGE.y, -DOOR_LF_HINGE.z));
         }
       }
 
@@ -1475,6 +1563,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           mesh.position.set(-HOOD_HINGE.x, -HOOD_HINGE.y, -HOOD_HINGE.z);
           paintMeshes.push(mesh);
           hoodPivot.add(mesh);
+          attachPaperEdge(g, hoodPivot, new THREE.Vector3(-HOOD_HINGE.x, -HOOD_HINGE.y, -HOOD_HINGE.z));
         }
       }
       if (bootPaintGeos.length) {
@@ -1486,6 +1575,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           mesh.position.set(-BOOT_HINGE.x, -BOOT_HINGE.y, -BOOT_HINGE.z);
           paintMeshes.push(mesh);
           bootPivot.add(mesh);
+          attachPaperEdge(g, bootPivot, new THREE.Vector3(-BOOT_HINGE.x, -BOOT_HINGE.y, -BOOT_HINGE.z));
         }
       }
 
@@ -1636,7 +1726,13 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       washerPumpCap.position.set(0.31, 0.165, -0.34);
       bayShellGroup.add(washerPumpCap);
 
-      // 5. Front Radiator Core + Top Brass Tank + Shroud + Overflow Tube
+      // 5. Front Radiator Core + Upgradable Copper/Aluminum Tank + Electric Fan Shroud
+      const copperRadMat = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.34, metalness: 0.82 });
+      const siliconeBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42, metalness: 0.05 });
+      const strutRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.32, metalness: 0.45 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a448, roughness: 0.28, metalness: 0.86 });
+      const headerBronzeMat = new THREE.MeshStandardMaterial({ color: 0x9c7b52, roughness: 0.28, metalness: 0.82 });
+
       const radiatorCore = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.29, 0.52), radMat);
       radiatorCore.position.set(-0.34, 0.03, 0);
       bayShellGroup.add(radiatorCore);
@@ -1654,6 +1750,43 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       fanShroud.rotation.z = Math.PI / 2;
       fanShroud.position.set(-0.295, 0.045, 0);
       bayShellGroup.add(fanShroud);
+
+      // Electric radiator cooling fan shroud & motor hub (enabled when coolingLevel >= 1)
+      const bayElectricFanShroud = new THREE.Group();
+      bayElectricFanShroud.visible = false;
+      const elecRing = new THREE.Mesh(new THREE.TorusGeometry(0.134, 0.011, 8, 24), siliconeBlueMat);
+      elecRing.rotation.y = Math.PI / 2;
+      elecRing.position.set(-0.305, 0.045, 0);
+      bayElectricFanShroud.add(elecRing);
+      const elecMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.032, 16), trimMat);
+      elecMotor.rotation.z = Math.PI / 2;
+      elecMotor.position.set(-0.305, 0.045, 0);
+      bayElectricFanShroud.add(elecMotor);
+      bayShellGroup.add(bayElectricFanShroud);
+
+      // Optional upper strut tower brace ("Распорка стаканов") mounted cleanly across shock blisters
+      const bayStrutBraceGroup = new THREE.Group();
+      bayStrutBraceGroup.visible = false;
+      for (const zSign of [-1, 1]) {
+        const ringPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.068, 0.008, 18), strutRedMat);
+        ringPlate.position.set(-0.04, 0.134, zSign * 0.37);
+        bayStrutBraceGroup.add(ringPlate);
+        for (let b = 0; b < 3; b += 1) {
+          const ang = (b * Math.PI * 2) / 3;
+          const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 6), chromeMat);
+          nut.position.set(-0.04 + Math.cos(ang) * 0.044, 0.141, zSign * 0.37 + Math.sin(ang) * 0.044);
+          bayStrutBraceGroup.add(nut);
+        }
+      }
+      const braceCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.04, 0.145, -0.37),
+        new THREE.Vector3(0.04, 0.215, -0.30),
+        new THREE.Vector3(0.14, 0.232, 0),
+        new THREE.Vector3(0.04, 0.215, 0.30),
+        new THREE.Vector3(-0.04, 0.145, 0.37),
+      ]);
+      bayStrutBraceGroup.add(new THREE.Mesh(new THREE.TubeGeometry(braceCurve, 28, 0.012, 10, false), strutRedMat));
+      bayShellGroup.add(bayStrutBraceGroup);
 
       // Authentic 20° RIGHT-CANTED UZAM-412 Engine Block inside vibrating bayEngineGroup
       const bayCantGroup = new THREE.Group();
@@ -1707,27 +1840,37 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       bayStockCarbAirGroup.add(airCleaner);
       bayEngineGroup.add(bayStockCarbAirGroup);
 
-      // B) 2× Weber 40 DCOE / Dellorto DHLA horizontal twin carbs + 4 spun chrome trumpets
+      // B) 2× Weber 40 DCOE / Dellorto DHLA horizontal twin carbs + spun chrome trumpets + brass tops + fuel lines
       const bayTwinCarbGroup = new THREE.Group();
       bayTwinCarbGroup.visible = false;
       for (const pairX of [-0.075, 0.115]) {
         const carbBody = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.072, 0.088), aluMat);
         carbBody.position.set(pairX, 0.135, 0.155);
         bayTwinCarbGroup.add(carbBody);
-        for (const dz of [-0.042, 0.042]) {
-          const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.017, 0.056, 16, 1, true), chromeMat);
+        const topPlate = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.010, 0.055), brassMat);
+        topPlate.position.set(pairX, 0.174, 0.152);
+        bayTwinCarbGroup.add(topPlate);
+        for (const dz of [-0.036, 0.036]) {
+          const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.017, 0.056, 16, 1, true), chromeMat);
           stack.rotation.x = Math.PI / 2;
           stack.position.set(pairX + dz, 0.135, 0.222);
           bayTwinCarbGroup.add(stack);
+          const bellLip = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.003, 6, 16), chromeMat);
+          bellLip.position.set(pairX + dz, 0.135, 0.250);
+          bayTwinCarbGroup.add(bellLip);
         }
       }
       const linkageRod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.32, 10), chromeMat);
       linkageRod.rotation.z = Math.PI / 2;
       linkageRod.position.set(0.02, 0.176, 0.155);
       bayTwinCarbGroup.add(linkageRod);
+      const weberFuelLine = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.24, 8), htWireMat);
+      weberFuelLine.rotation.z = Math.PI / 2;
+      weberFuelLine.position.set(0.02, 0.178, 0.125);
+      bayTwinCarbGroup.add(weberFuelLine);
       bayCantGroup.add(bayTwinCarbGroup);
 
-      // C) 4-barrel ITB aluminum throttles + fuel rail + spun aluminum velocity stacks
+      // C) 4-barrel ITB aluminum throttles + anodized red injectors/rail + flared velocity stacks
       const bayItbGroup = new THREE.Group();
       bayItbGroup.visible = false;
       for (let c = 0; c < 4; c += 1) {
@@ -1736,18 +1879,25 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         tb.rotation.x = Math.PI / 2;
         tb.position.set(rx, 0.132, 0.115);
         bayItbGroup.add(tb);
-        const trumpet = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.019, 0.068, 16, 1, true), chromeMat);
+        const trumpet = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.019, 0.068, 16, 1, true), chromeMat);
         trumpet.rotation.x = Math.PI / 2;
         trumpet.position.set(rx, 0.132, 0.185);
         bayItbGroup.add(trumpet);
+        const bellLip = new THREE.Mesh(new THREE.TorusGeometry(0.027, 0.003, 6, 16), brassMat);
+        bellLip.position.set(rx, 0.132, 0.219);
+        bayItbGroup.add(bellLip);
+        const injector = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.028, 10), strutRedMat);
+        injector.rotation.x = 0.65;
+        injector.position.set(rx, 0.148, 0.098);
+        bayItbGroup.add(injector);
       }
       const itbFuelRail = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.36, 12), htWireMat);
       itbFuelRail.rotation.z = Math.PI / 2;
-      itbFuelRail.position.set(0.02, 0.155, 0.095);
+      itbFuelRail.position.set(0.02, 0.158, 0.092);
       bayItbGroup.add(itbFuelRail);
       bayCantGroup.add(bayItbGroup);
 
-      // D) Single-point EFI plenum + fuel rail + cold-air elbow
+      // D) Single-point EFI plenum + fuel rail + injectors + cone cold-air filter
       const bayEfiGroup = new THREE.Group();
       bayEfiGroup.visible = false;
       for (let c = 0; c < 4; c += 1) {
@@ -1756,6 +1906,10 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         runner.rotation.x = Math.PI / 2;
         runner.position.set(rx, 0.128, 0.11);
         bayEfiGroup.add(runner);
+        const inj = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.026, 8), siliconeBlueMat);
+        inj.rotation.x = 0.55;
+        inj.position.set(rx, 0.150, 0.115);
+        bayEfiGroup.add(inj);
       }
       const efiPlenum = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.36, 16), aluMat);
       efiPlenum.rotation.z = Math.PI / 2;
@@ -1765,27 +1919,50 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       efiRail.rotation.z = Math.PI / 2;
       efiRail.position.set(0.02, 0.158, 0.115);
       bayEfiGroup.add(efiRail);
+      const efiFilterCone = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.044, 0.085, 16), strutRedMat);
+      efiFilterCone.rotation.z = Math.PI / 2;
+      efiFilterCone.position.set(-0.20, 0.134, 0.168);
+      bayEfiGroup.add(efiFilterCone);
       bayCantGroup.add(bayEfiGroup);
 
-      // Cast-iron exhaust manifold & stamped pre-heat shroud (-Z passenger side) vs tubular 4-2-1/4-1 header
+      // Cast-iron exhaust manifold & stamped pre-heat shroud (-Z passenger side) vs distinct 4-2-1 Tri-Y & 4-1 headers
       const exhShroud = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.062, 0.048), exhaustShieldMat);
       exhShroud.position.set(0.02, 0.105, -0.118);
       bayCantGroup.add(exhShroud);
 
-      const bayHeaderExhaustGroup = new THREE.Group();
-      bayHeaderExhaustGroup.visible = false;
+      const bayHeader421Group = new THREE.Group();
+      bayHeader421Group.visible = false;
+      for (const pair of [
+        { ports: [-0.13, 0.17], secZ: -0.152 },
+        { ports: [-0.03, 0.07], secZ: -0.132 },
+      ]) {
+        const mergeX = (pair.ports[0] + pair.ports[1]) * 0.5;
+        for (const rx of pair.ports) {
+          const c421 = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(rx, 0.118, -0.085),
+            new THREE.Vector3(rx * 0.9, 0.095, pair.secZ),
+            new THREE.Vector3(mergeX, 0.048, pair.secZ),
+            new THREE.Vector3(0.09, -0.02, -0.145),
+          ]);
+          bayHeader421Group.add(new THREE.Mesh(new THREE.TubeGeometry(c421, 14, 0.012, 8, false), headerBronzeMat));
+        }
+      }
+      bayCantGroup.add(bayHeader421Group);
+
+      const bayHeader41Group = new THREE.Group();
+      bayHeader41Group.visible = false;
       for (let c = 0; c < 4; c += 1) {
         const rx = -0.13 + c * 0.10;
         const headerCurve = new THREE.CatmullRomCurve3([
           new THREE.Vector3(rx, 0.118, -0.085),
-          new THREE.Vector3(rx * 0.85, 0.095, -0.145),
-          new THREE.Vector3(0.08, 0.01, -0.145),
+          new THREE.Vector3(rx * 0.85, 0.095, -0.155),
+          new THREE.Vector3(0.08, -0.01, -0.148),
         ]);
-        bayHeaderExhaustGroup.add(
-          new THREE.Mesh(new THREE.TubeGeometry(headerCurve, 12, 0.013, 8, false), chromeMat)
+        bayHeader41Group.add(
+          new THREE.Mesh(new THREE.TubeGeometry(headerCurve, 12, 0.0135, 8, false), chromeMat)
         );
       }
-      bayCantGroup.add(bayHeaderExhaustGroup);
+      bayCantGroup.add(bayHeader41Group);
 
       // Distributor on lower front-right (-Z) + 4 red HT leads to angled spark plugs
       const distCap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.048, 18), distCapMat);
@@ -1807,6 +1984,21 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       ignCoil.position.set(0.18, 0.08, -0.35);
       bayShellGroup.add(ignCoil);
 
+      // Central high-tension coil-to-distributor lead & vacuum brake booster line
+      const coilLeadCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.18, 0.122, -0.35),
+        new THREE.Vector3(0.03, 0.135, -0.29),
+        new THREE.Vector3(-0.14, 0.052, -0.175),
+      ]);
+      bayEngineGroup.add(new THREE.Mesh(new THREE.TubeGeometry(coilLeadCurve, 14, 0.0046, 6, false), htWireMat));
+
+      const boosterVacCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.32, 0.145, 0.245),
+        new THREE.Vector3(0.28, 0.185, 0.18),
+        new THREE.Vector3(0.16, 0.175, 0.145),
+      ]);
+      bayShellGroup.add(new THREE.Mesh(new THREE.TubeGeometry(boosterVacCurve, 12, 0.0065, 8, false), hoseMat));
+
       // Alternator Г-250 (lower front-right) + Thermostat + Curved Hoses + Yellow 6-Blade Fan + V-Belt
       const bayAlternator = createAlternatorAssembly(aluMat, trimMat, batteryYellowMat, 0.92);
       bayAlternator.position.set(-0.19, 0.005, -0.15);
@@ -1821,7 +2013,16 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         new THREE.Vector3(-0.26, 0.175, -0.045),
         new THREE.Vector3(-0.21, 0.145, -0.025),
       ]);
-      bayEngineGroup.add(new THREE.Mesh(new THREE.TubeGeometry(upperHoseCurve, 12, 0.016, 10, false), hoseMat));
+      const upperHoseMesh = new THREE.Mesh(new THREE.TubeGeometry(upperHoseCurve, 12, 0.016, 10, false), hoseMat);
+      bayEngineGroup.add(upperHoseMesh);
+
+      const lowerHoseCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.32, -0.06, -0.08),
+        new THREE.Vector3(-0.26, -0.04, -0.09),
+        new THREE.Vector3(-0.21, 0.02, -0.07),
+      ]);
+      const lowerHoseMesh = new THREE.Mesh(new THREE.TubeGeometry(lowerHoseCurve, 10, 0.015, 10, false), hoseMat);
+      bayEngineGroup.add(lowerHoseMesh);
 
       const bayFanGroup = createCoolingFanGroup(6, 0.115, yellowFanMat, aluMat);
       bayFanGroup.position.set(-0.275, 0.045, -0.015);
@@ -1916,15 +2117,10 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           }
 
           const zSign = wOff.mir ? -1 : 1;
-          const extraWheel = enhanceWheelAssembly(wRoot, zSign, rimMat, carDetailsMats);
-          wheelSteelGroups.push(extraWheel.steelGroup);
-          wheelAlloyGroups.push(extraWheel.alloyGroup);
-          hubCaps.push(extraWheel.hubCap);
-          lugRings.push(extraWheel.lugRing);
-          centerDustCaps.push(extraWheel.centerDustCap);
-
-          if (wOff.dx === 0) {
-            const steerPivot = new THREE.Group();
+          const isFrontWheel = wOff.dx === 0;
+          let steerPivot: THREE.Group | undefined;
+          if (isFrontWheel) {
+            steerPivot = new THREE.Group();
             steerPivot.position.set(wx, wy, wz);
             steerPivot.add(wRoot);
             wheelGroupRoot.add(steerPivot);
@@ -1933,6 +2129,17 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
             wRoot.position.set(wx, wy, wz);
             wheelGroupRoot.add(wRoot);
           }
+
+          const extraWheel = enhanceWheelAssembly(wRoot, zSign, rimMat, carDetailsMats, {
+            isFront: isFrontWheel,
+            steerPivot,
+          });
+          wheelSteelGroups.push(extraWheel.steelGroup);
+          wheelAlloyGroups.push(extraWheel.alloyGroup);
+          if (extraWheel.caliperGroup) caliperGroups.push(extraWheel.caliperGroup);
+          hubCaps.push(extraWheel.hubCap);
+          lugRings.push(extraWheel.lugRing);
+          centerDustCaps.push(extraWheel.centerDustCap);
           wheelRoots.push(wRoot);
         }
 
@@ -1945,7 +2152,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           wMesh.position.set(-center.x, -center.y, -center.z);
           spareRoot.add(wMesh);
         }
-        const spareExtra = enhanceWheelAssembly(spareRoot, 1, rimMat, carDetailsMats);
+        const spareExtra = enhanceWheelAssembly(spareRoot, 1, rimMat, carDetailsMats, { isFront: false });
         wheelSteelGroups.push(spareExtra.steelGroup);
         wheelAlloyGroups.push(spareExtra.alloyGroup);
         hubCaps.push(spareExtra.hubCap);
@@ -3028,19 +3235,19 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
           fasciaGroup.add(seamMesh);
         }
 
-        // Iconic chrome roof rain-gutter drip rail (водосток крыши) flush along actual Chassis roof edge vertices
+        // Iconic chrome roof rain-gutter drip rail (водосток крыши) proudly tracing exact outer Chassis roof edge
         const dripCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.482, 1.326, zSign * 0.618),
-          new THREE.Vector3(-0.405, 1.372, zSign * 0.620),
-          new THREE.Vector3(-0.204, 1.384, zSign * 0.624),
-          new THREE.Vector3(0.045, 1.382, zSign * 0.637),
-          new THREE.Vector3(0.457, 1.361, zSign * 0.638),
-          new THREE.Vector3(0.815, 1.326, zSign * 0.641),
-          new THREE.Vector3(1.022, 1.297, zSign * 0.641),
-          new THREE.Vector3(1.187, 1.246, zSign * 0.646),
-          new THREE.Vector3(1.242, 1.203, zSign * 0.651),
+          new THREE.Vector3(-0.548, 1.251, zSign * 0.651),
+          new THREE.Vector3(-0.406, 1.381, zSign * 0.626),
+          new THREE.Vector3(-0.204, 1.395, zSign * 0.634),
+          new THREE.Vector3(0.044, 1.393, zSign * 0.647),
+          new THREE.Vector3(0.458, 1.372, zSign * 0.648),
+          new THREE.Vector3(0.816, 1.338, zSign * 0.649),
+          new THREE.Vector3(1.022, 1.306, zSign * 0.651),
+          new THREE.Vector3(1.188, 1.253, zSign * 0.656),
+          new THREE.Vector3(1.242, 1.208, zSign * 0.662),
         ]);
-        const dripRail = new THREE.Mesh(new THREE.TubeGeometry(dripCurve, 32, 0.0040, 8, false), chromeMat);
+        const dripRail = new THREE.Mesh(new THREE.TubeGeometry(dripCurve, 36, 0.0038, 8, false), chromeMat);
         fasciaGroup.add(dripRail);
 
         // Front door triangular vent-window (форточка) slanted chrome divider bar (attached to doorLfPivot on driver side)
@@ -3150,6 +3357,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         carDetailsMats
       );
       addWheelhouseAndValanceLiners(carBodyGroup, carDetailsMats);
+      const styleExtras = addExteriorStyleExtras(carBodyGroup, carDetailsMats);
       const rearFuelRefs = addRearBenchAndFuelHatch(carBodyGroup, plateTex, carDetailsMats, paintMeshes);
       if (spareWheelBuiltRoot) {
         rearFuelRefs.spareWheelMount.add(spareWheelBuiltRoot);
@@ -3169,7 +3377,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
       const wiperCapGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.018, 12);
       for (const wz of [-0.24, 0.22]) {
         const wMount = new THREE.Group();
-        wMount.position.set(-0.97, 1.015, wz);
+        wMount.position.set(-0.97, 1.022, wz);
         wMount.rotation.z = -0.76; // Align along windshield plane
         const cap = new THREE.Mesh(wiperCapGeo, chromeMat);
         cap.position.set(-0.006, 0.006, 0);
@@ -3429,6 +3637,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         roadMat.metalness = envMode === 'studio' || envMode === 'rollers' ? 0.14 : envMode === 'rain' ? 0.18 : 0.02;
         roadMat.envMapIntensity = envMode === 'studio' || envMode === 'rollers' || envMode === 'rain' ? 1.45 : 0.35;
         rollersGroup.visible = envMode === 'rollers' || Boolean(dynoMode);
+        for (const pe of paperEdgesMeshes) pe.visible = envMode === 'paper';
         envHandle.applyEnv(envMode, Boolean(dynoMode));
 
         const dropM = dropId === 'stock' ? 0 : 0.035;
@@ -3516,6 +3725,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         const showCaps = ps.wheel === 'izh-cap';
         for (const sg of wheelSteelGroups) sg.visible = !isAlloy;
         for (const ag of wheelAlloyGroups) ag.visible = isAlloy;
+        for (const cg of caliperGroups) cg.visible = isAlloy;
         for (const h of hubCaps) h.visible = !isAlloy && showCaps;
         for (const l of lugRings) l.visible = !isAlloy && !showCaps;
         for (const dc of centerDustCaps) dc.visible = !isAlloy && !showCaps;
@@ -3637,7 +3847,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         frontPlate.position.x = layout.showAzlkBumper ? -2.104 : -2.096;
         for (const bs of bumperSignalGroups) bs.visible = layout.showBumperSignals;
 
-        // Live under-hood induction & exhaust hardware sync
+        // Live under-hood induction, exhaust, cooling & Стиль 3D extras sync
         const eng = propsRef.current.engine;
         const indMode = eng?.induction ?? 'carb';
         const isTwin = indMode === 'carb' && Boolean(eng?.tuning.twinCarb);
@@ -3649,9 +3859,29 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         bayTwinCarbGroup.visible = isTwin;
         bayItbGroup.visible = isItb;
         bayEfiGroup.visible = isEfi;
-        const isHeaderExhaust = eng?.exhaust === '421' || eng?.exhaust === '41';
-        exhShroud.visible = !isHeaderExhaust;
-        bayHeaderExhaustGroup.visible = isHeaderExhaust;
+
+        const exhMode = eng?.exhaust ?? 'stock';
+        exhShroud.visible = exhMode !== '421' && exhMode !== '41';
+        bayHeader421Group.visible = exhMode === '421';
+        bayHeader41Group.visible = exhMode === '41';
+
+        const coolLvl = eng?.coolingLevel ?? 0;
+        bayElectricFanShroud.visible = coolLvl >= 1;
+        radTopTank.material = coolLvl >= 2 ? aluMat : coolLvl >= 1 ? copperRadMat : radMat;
+        upperHoseMesh.material = coolLvl >= 2 ? siliconeBlueMat : hoseMat;
+        lowerHoseMesh.material = coolLvl >= 2 ? siliconeBlueMat : hoseMat;
+
+        const mudMode = ps.mudflaps ?? 'stock';
+        styleExtras.stockMudflapsGroup.visible = mudMode === 'stock';
+        styleExtras.rallyMudflapsGroup.visible = mudMode === 'rally';
+        styleExtras.roofRackGroup.visible = Boolean(ps.roofRack);
+        const rallyFogOn = Boolean(ps.rallyFog);
+        styleExtras.rallyFogGroup.visible = rallyFogOn;
+        const fogLit = rallyFogOn && parkOn;
+        styleExtras.fogLensMat.emissiveIntensity = fogLit ? (mainOn ? 2.2 : 1.15) : 0;
+        styleExtras.fogHaloMat.opacity = fogLit ? (mainOn ? 0.42 : 0.24) : 0;
+        for (const fh of styleExtras.fogHalos) fh.visible = fogLit;
+        bayStrutBraceGroup.visible = Boolean(ps.strutBrace);
 
         applyPaint();
         needsRender = true;
@@ -3748,6 +3978,32 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         envHandle.step(dt, dist, speedMs, envMode, Boolean(dynoMode));
         if (envMode === 'rain') {
           needsRender = true;
+        }
+        if (rollersGroup.visible && (rpmVal > 200 || isMoving)) {
+          dynoBlowerImpeller.rotation.x += dt * (8 + Math.min(48, rpmVal * 0.008));
+          if (dynoMode) needsRender = true;
+        }
+        const tireSmokeActive = rollersGroup.visible && Math.abs(speedMs) > 12 && rpmVal > 4500;
+        for (const tp of dynoTireSmoke) {
+          tp.age += dt;
+          if (tp.age >= tp.life) {
+            tp.age = 0;
+            if (tireSmokeActive) {
+              tp.mesh.visible = true;
+              tp.mesh.position.set(1.24, 0.09, tp.zSide * 0.635);
+              tp.mesh.scale.setScalar(0.5);
+            } else {
+              tp.mesh.visible = false;
+            }
+          }
+          if (tp.mesh.visible) {
+            const frac = tp.age / tp.life;
+            tp.mesh.position.x += dt * 1.1;
+            tp.mesh.position.y += dt * 0.42;
+            tp.mesh.scale.setScalar(0.5 + frac * 1.8);
+            tp.mat.opacity = (1 - frac) * 0.34;
+            needsRender = true;
+          }
         }
 
         // Smooth front-hinged IZH-2125 hood opening animation (+0.76 rad lifts rear edge toward sky)
@@ -4004,12 +4260,18 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         ro.disconnect();
         controls.dispose();
         scene.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
+          if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
             obj.geometry?.dispose();
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const m of mats) m?.dispose();
           }
         });
+        paperEdgesMat.dispose();
+        copperRadMat.dispose();
+        siliconeBlueMat.dispose();
+        strutRedMat.dispose();
+        brassMat.dispose();
+        headerBronzeMat.dispose();
         hoodEyebrowMat.dispose();
         spectacleMat.dispose();
         blackPlasticMat.dispose();
@@ -4042,6 +4304,7 @@ export const IzhGarageScene: React.FC<IzhGarageSceneProps> = React.memo(
         roadPoolTex.dispose();
         beamConeTex.dispose();
         envHandle.dispose();
+        styleExtras.dispose();
         contactTex.dispose();
         envTex.dispose();
         renderer.dispose();

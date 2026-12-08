@@ -47,9 +47,21 @@ export interface DoorPivotRef {
 export interface WheelAssemblyRefs {
   steelGroup: THREE.Group;
   alloyGroup: THREE.Group;
+  caliperGroup: THREE.Group | null;
   hubCap: THREE.Mesh;
   lugRing: THREE.Group;
   centerDustCap: THREE.Mesh;
+}
+
+export interface ExteriorStyleExtrasRefs {
+  stockMudflapsGroup: THREE.Group;
+  rallyMudflapsGroup: THREE.Group;
+  roofRackGroup: THREE.Group;
+  rallyFogGroup: THREE.Group;
+  fogLensMat: THREE.MeshPhysicalMaterial;
+  fogHaloMat: THREE.MeshBasicMaterial;
+  fogHalos: THREE.Mesh[];
+  dispose: () => void;
 }
 
 /**
@@ -75,22 +87,56 @@ export function addChromeWindowAndBodyTrim(
     return new THREE.TubeGeometry(curve, segments, radius, 6, closed);
   };
 
-  // Windshield rubber gasket chrome lockstrip (continuous perimeter matching windscreen_hi_ok.003)
-  const wsLoop: [number, number, number][] = [
-    [-0.622, 1.268, -0.585],
-    [-0.671, 1.303, -0.445],
-    [-0.710, 1.328, 0.0],
-    [-0.671, 1.303, 0.445],
-    [-0.622, 1.268, 0.585],
-    [-0.680, 1.135, 0.632],
-    [-0.742, 1.007, 0.644],
-    [-0.913, 1.024, 0.518],
-    [-0.980, 1.043, 0.0],
-    [-0.913, 1.024, -0.518],
-    [-0.742, 1.007, -0.644],
-    [-0.680, 1.135, -0.632],
-  ];
-  fasciaGroup.add(new THREE.Mesh(makeTube(wsLoop, 0.0034, 48, true), chromeMat));
+  // Builds laser-straight piecewise trim using LineCurve3 between vertices (optionally closed)
+  // so 90-degree window corners never develop Catmull-Rom S-wave overshoot into orange body panels.
+  const makeStraightPathTube = (
+    pts: [number, number, number][],
+    radius: number,
+    closed = false,
+    filletDist = 0.014
+  ) => {
+    const vecs = pts.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    const count = closed ? vecs.length : vecs.length - 1;
+    if (filletDist <= 0 || vecs.length < 3) {
+      for (let i = 0; i < count; i += 1) {
+        path.add(new THREE.LineCurve3(vecs[i], vecs[(i + 1) % vecs.length]));
+      }
+      return new THREE.TubeGeometry(path, Math.max(8, count * 4), radius, 6, closed);
+    }
+
+    const n = vecs.length;
+    const cornerIn: THREE.Vector3[] = [];
+    const cornerOut: THREE.Vector3[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const prev = vecs[(i - 1 + n) % n];
+      const curr = vecs[i];
+      const next = vecs[(i + 1) % n];
+      if (!closed && (i === 0 || i === n - 1)) {
+        cornerIn.push(curr);
+        cornerOut.push(curr);
+      } else {
+        const d1 = curr.distanceTo(prev);
+        const d2 = curr.distanceTo(next);
+        const f = Math.min(filletDist, d1 * 0.35, d2 * 0.35);
+        cornerIn.push(curr.clone().lerp(prev, f / Math.max(1e-5, d1)));
+        cornerOut.push(curr.clone().lerp(next, f / Math.max(1e-5, d2)));
+      }
+    }
+
+    for (let i = 0; i < count; i += 1) {
+      const a = cornerOut[i];
+      const b = cornerIn[(i + 1) % n];
+      if (a.distanceToSquared(b) > 1e-7) {
+        path.add(new THREE.LineCurve3(a, b));
+      }
+      const nextIdx = (i + 1) % n;
+      if (closed || nextIdx < n - 1) {
+        path.add(new THREE.QuadraticBezierCurve3(cornerIn[nextIdx], vecs[nextIdx], cornerOut[nextIdx]));
+      }
+    }
+    return new THREE.TubeGeometry(path, Math.max(20, count * 6), radius, 6, closed);
+  };
 
   // Rear hatchback window chrome lockstrip mounted directly inside bootPivot (rotates with hatch!)
   const bh = bootRef.bootHinge;
@@ -122,114 +168,115 @@ export function addChromeWindowAndBodyTrim(
 
   const dh = doorRef.doorLfHinge;
 
-  // Side chrome window trims & rocker moldings matched to exact mesh vertices
+  // Side chrome window trims & rocker moldings matched cleanly proud (+0.004 * zSign) of exact outer mesh vertices
   for (const zSign of [-1, 1]) {
     const isDriverDoor = zSign > 0;
     const frontTarget = isDriverDoor ? doorRef.doorLfPivot : fasciaGroup;
     const ox = isDriverDoor ? -dh.x : 0;
     const oy = isDriverDoor ? -dh.y : 0;
     const oz = isDriverDoor ? -dh.z : 0;
+    const zOut = (zAbs: number) => zSign * (zAbs + 0.0045);
 
-    // 1. Front door horizontal chrome beltline + outer window surround (exact door_lf[2] outer contour)
+    // 1. Front door straight horizontal chrome beltline + crisp outer window surround
     frontTarget.add(
       new THREE.Mesh(
-        makeTube(
+        makeStraightPathTube(
           [
-            [-0.680 + ox, 0.968 + oy, zSign * 0.676 + oz],
-            [-0.384 + ox, 0.966 + oy, zSign * 0.676 + oz],
-            [0.072 + ox, 0.962 + oy, zSign * 0.676 + oz],
+            [-0.680 + ox, 0.967 + oy, zOut(0.677) + oz],
+            [0.074 + ox, 0.965 + oy, zOut(0.692) + oz],
           ],
-          0.0038,
-          16
+          0.0036,
+          false,
+          0
         ),
         chromeMat
       )
     );
     frontTarget.add(
       new THREE.Mesh(
-        makeTube(
+        makeStraightPathTube(
           [
-            [-0.676 + ox, 0.973 + oy, zSign * 0.673 + oz],
-            [-0.596 + ox, 1.107 + oy, zSign * 0.650 + oz],
-            [-0.488 + ox, 1.290 + oy, zSign * 0.616 + oz],
-            [-0.443 + ox, 1.332 + oy, zSign * 0.609 + oz],
-            [-0.311 + ox, 1.347 + oy, zSign * 0.607 + oz],
-            [-0.203 + ox, 1.359 + oy, zSign * 0.610 + oz],
-            [0.081 + ox, 1.355 + oy, zSign * 0.617 + oz],
-            [0.074 + ox, 0.965 + oy, zSign * 0.676 + oz],
-          ],
-          0.0029,
-          36
-        ),
-        chromeMat
-      )
-    );
-
-    // 2. Rear door horizontal chrome beltline + window arch + vertical divider (exact door_lr[3] contour)
-    fasciaGroup.add(
-      new THREE.Mesh(
-        makeTube(
-          [
-            [0.109, 0.964, zSign * 0.678],
-            [0.656, 0.963, zSign * 0.676],
-            [0.912, 0.958, zSign * 0.673],
-          ],
-          0.0038,
-          16
-        ),
-        chromeMat
-      )
-    );
-    fasciaGroup.add(
-      new THREE.Mesh(
-        makeTube(
-          [
-            [0.109, 0.966, zSign * 0.677],
-            [0.118, 1.355, zSign * 0.617],
-            [0.327, 1.335, zSign * 0.619],
-            [0.499, 1.324, zSign * 0.618],
-            [0.644, 1.324, zSign * 0.615],
-            [0.748, 1.287, zSign * 0.612],
-            [0.816, 1.158, zSign * 0.631],
-            [0.911, 0.965, zSign * 0.669],
-          ],
-          0.0029,
-          36
-        ),
-        chromeMat
-      )
-    );
-    fasciaGroup.add(
-      new THREE.Mesh(
-        makeTube(
-          [
-            [0.655, 0.966, zSign * 0.674],
-            [0.644, 1.318, zSign * 0.615],
+            [-0.677 + ox, 0.973 + oy, zOut(0.674) + oz],
+            [-0.598 + ox, 1.107 + oy, zOut(0.651) + oz],
+            [-0.488 + ox, 1.290 + oy, zOut(0.617) + oz],
+            [-0.444 + ox, 1.332 + oy, zOut(0.610) + oz],
+            [-0.405 + ox, 1.346 + oy, zOut(0.608) + oz],
+            [-0.203 + ox, 1.360 + oy, zOut(0.610) + oz],
+            [0.084 + ox, 1.355 + oy, zOut(0.617) + oz],
+            [0.074 + ox, 0.965 + oy, zOut(0.692) + oz],
           ],
           0.0028,
-          6
+          false,
+          0.012
         ),
         chromeMat
       )
     );
 
-    // 3. Rear quarter trapezoid window chrome surround (exact Object01.001 outer contour)
+    // 2. Rear door straight horizontal chrome beltline + window surround + vertical divider
     fasciaGroup.add(
       new THREE.Mesh(
-        makeTube(
+        makeStraightPathTube(
           [
-            [0.983, 0.957, zSign * 0.676],
-            [0.801, 1.308, zSign * 0.611],
-            [0.923, 1.292, zSign * 0.613],
-            [1.023, 1.277, zSign * 0.615],
-            [1.175, 1.224, zSign * 0.623],
-            [1.294, 1.127, zSign * 0.640],
-            [1.445, 0.988, zSign * 0.664],
-            [1.508, 0.932, zSign * 0.674],
+            [0.110, 0.965, zOut(0.693)],
+            [0.948, 0.963, zOut(0.682)],
           ],
-          0.0029,
-          40,
-          true
+          0.0036,
+          false,
+          0
+        ),
+        chromeMat
+      )
+    );
+    fasciaGroup.add(
+      new THREE.Mesh(
+        makeStraightPathTube(
+          [
+            [0.110, 0.965, zOut(0.693)],
+            [0.117, 1.356, zOut(0.618)],
+            [0.500, 1.336, zOut(0.616)],
+            [0.764, 1.312, zOut(0.616)],
+            [0.839, 1.169, zOut(0.645)],
+            [0.948, 0.963, zOut(0.682)],
+          ],
+          0.0028,
+          false,
+          0.012
+        ),
+        chromeMat
+      )
+    );
+    fasciaGroup.add(
+      new THREE.Mesh(
+        makeStraightPathTube(
+          [
+            [0.656, 0.965, zOut(0.678)],
+            [0.644, 1.324, zOut(0.615)],
+          ],
+          0.0028,
+          false,
+          0
+        ),
+        chromeMat
+      )
+    );
+
+    // 3. Rear quarter trapezoid window chrome surround (straight A/bottom edges + clean upper roofline)
+    fasciaGroup.add(
+      new THREE.Mesh(
+        makeStraightPathTube(
+          [
+            [0.984, 0.957, zOut(0.677)],
+            [0.800, 1.308, zOut(0.611)],
+            [1.024, 1.277, zOut(0.615)],
+            [1.175, 1.224, zOut(0.623)],
+            [1.294, 1.127, zOut(0.640)],
+            [1.446, 0.988, zOut(0.664)],
+            [1.508, 0.935, zOut(0.677)],
+          ],
+          0.0028,
+          true,
+          0.010
         ),
         chromeMat
       )
@@ -238,19 +285,17 @@ export function addChromeWindowAndBodyTrim(
     // 4. Flush stainless-steel rocker sill trim hugging Chassis sill from front arch (-0.965) to rear arch (+0.636)
     fasciaGroup.add(
       new THREE.Mesh(
-        makeTube(
+        makeStraightPathTube(
           [
             [-0.964, 0.274, zSign * 0.708],
             [-0.946, 0.296, zSign * 0.727],
             [-0.735, 0.297, zSign * 0.729],
-            [-0.320, 0.297, zSign * 0.730],
-            [0.090, 0.297, zSign * 0.730],
-            [0.420, 0.297, zSign * 0.729],
             [0.628, 0.296, zSign * 0.727],
             [0.638, 0.289, zSign * 0.723],
           ],
           0.0044,
-          28
+          false,
+          0.008
         ),
         chromeMat
       )
@@ -413,6 +458,65 @@ export function addRearBumperAndExhaustDetails(
   pipeBore.rotation.y = Math.PI / 2;
   pipeBore.position.set(2.034, 0.341, -0.395);
   fasciaGroup.add(pipeBore);
+
+  // Full exhaust line (resonator -> oval steel muffler -> over-axle bend to tailpipe) & rear live axle / leaf springs
+  const underSteelMat = new THREE.MeshStandardMaterial({ color: 0x2b2f35, roughness: 0.72, metalness: 0.45 });
+  const exhaustPipeMat = new THREE.MeshStandardMaterial({ color: 0x4c5158, roughness: 0.56, metalness: 0.62 });
+
+  // Solid rear live-axle housing spanning left/right hubs + twin angled shock absorbers
+  const axleTube = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 1.16, 14), underSteelMat);
+  axleTube.rotation.x = Math.PI / 2;
+  axleTube.position.set(1.010, 0.295, 0);
+  fasciaGroup.add(axleTube);
+
+  for (const zSign of [-1, 1]) {
+    // Semi-elliptic multi-leaf rear spring pack + front/rear shackle mounts
+    const springCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.56, 0.305, zSign * 0.465),
+      new THREE.Vector3(0.80, 0.252, zSign * 0.465),
+      new THREE.Vector3(1.01, 0.238, zSign * 0.465),
+      new THREE.Vector3(1.24, 0.255, zSign * 0.465),
+      new THREE.Vector3(1.46, 0.312, zSign * 0.465),
+    ]);
+    const leafPack = new THREE.Mesh(new THREE.TubeGeometry(springCurve, 18, 0.014, 6, false), underSteelMat);
+    leafPack.scale.set(1, 0.62, 1.55);
+    fasciaGroup.add(leafPack);
+
+    const uBoltPlate = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.014, 0.064), underSteelMat);
+    uBoltPlate.position.set(1.010, 0.246, zSign * 0.465);
+    fasciaGroup.add(uBoltPlate);
+
+    // Angled rear telescopic damper shock absorber
+    const damper = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.014, 0.25, 10), underSteelMat);
+    damper.position.set(1.045, 0.365, zSign * 0.415);
+    damper.rotation.z = -0.28;
+    damper.rotation.x = zSign * 0.16;
+    fasciaGroup.add(damper);
+  }
+
+  // Resonator & main rear oval muffler feeding tailpipe strictly below spare-wheel well (y <= 0.324 < 0.371)
+  const midResonator = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.34, 16), exhaustPipeMat);
+  midResonator.rotation.z = Math.PI / 2;
+  midResonator.position.set(-0.08, 0.232, -0.21);
+  fasciaGroup.add(midResonator);
+
+  const mainMuffler = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.40, 18), exhaustPipeMat);
+  mainMuffler.rotation.z = Math.PI / 2;
+  mainMuffler.scale.set(1, 0.64, 1.18);
+  mainMuffler.position.set(1.44, 0.280, -0.355);
+  fasciaGroup.add(mainMuffler);
+
+  const exhaustCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.78, 0.242, -0.17),
+    new THREE.Vector3(-0.25, 0.232, -0.21),
+    new THREE.Vector3(0.55, 0.236, -0.22),
+    new THREE.Vector3(0.84, 0.258, -0.26),
+    new THREE.Vector3(1.01, 0.365, -0.30),
+    new THREE.Vector3(1.20, 0.284, -0.34),
+    new THREE.Vector3(1.66, 0.282, -0.365),
+    new THREE.Vector3(1.94, 0.341, -0.395),
+  ]);
+  fasciaGroup.add(new THREE.Mesh(new THREE.TubeGeometry(exhaustCurve, 34, 0.017, 8, false), exhaustPipeMat));
 }
 
 /**
@@ -424,9 +528,11 @@ export function enhanceWheelAssembly(
   wRoot: THREE.Group,
   zSign: number,
   rimMat: THREE.Material,
-  mats: CarDetailsMaterials
+  mats: CarDetailsMaterials,
+  options: { isFront?: boolean; steerPivot?: THREE.Group } = {}
 ): WheelAssemblyRefs {
   const { chromeMat, trimMat } = mats;
+  const { isFront = true, steerPivot } = options;
 
   // 1. Stamped Steel Wheel Group ("штампы" + optional chrome hubcap)
   const steelGroup = new THREE.Group();
@@ -523,9 +629,63 @@ export function enhanceWheelAssembly(
   alloyGroup.visible = false;
 
   const alloyDarkBacking = new THREE.Mesh(new THREE.CircleGeometry(0.194, 32), shadowBackMat);
-  alloyDarkBacking.position.z = zSign * 0.045;
+  alloyDarkBacking.position.z = zSign * 0.042;
   if (zSign < 0) alloyDarkBacking.rotation.y = Math.PI;
   alloyGroup.add(alloyDarkBacking);
+
+  // Visible brake rotors (front) or finned brake drums (rear) framed cleanly behind the 8 alloy spokes
+  const rotorSteelMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ac, roughness: 0.28, metalness: 0.86 });
+  if (isFront) {
+    const rotorDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.138, 0.008, 36), rotorSteelMat);
+    rotorDisc.rotation.x = Math.PI / 2;
+    rotorDisc.position.z = zSign * 0.047;
+    alloyGroup.add(rotorDisc);
+
+    const rotorHat = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.072, 0.012, 24), trimMat);
+    rotorHat.rotation.x = Math.PI / 2;
+    rotorHat.position.z = zSign * 0.051;
+    alloyGroup.add(rotorHat);
+
+    const rotorSlotGeo = new THREE.BoxGeometry(0.048, 0.0035, 0.010);
+    for (let s = 0; s < 8; s += 1) {
+      const ang = (s * Math.PI * 2) / 8 + 0.2;
+      const slot = new THREE.Mesh(rotorSlotGeo, shadowBackMat);
+      slot.position.set(Math.cos(ang) * 0.106, Math.sin(ang) * 0.106, zSign * 0.048);
+      slot.rotation.z = ang + 0.32;
+      alloyGroup.add(slot);
+    }
+  } else {
+    const drumMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.120, 0.124, 0.022, 32), trimMat);
+    drumMesh.rotation.x = Math.PI / 2;
+    drumMesh.position.z = zSign * 0.050;
+    alloyGroup.add(drumMesh);
+
+    const finGeo = new THREE.BoxGeometry(0.026, 0.006, 0.024);
+    for (let f = 0; f < 12; f += 1) {
+      const ang = (f * Math.PI * 2) / 12;
+      const fin = new THREE.Mesh(finGeo, rotorSteelMat);
+      fin.position.set(Math.cos(ang) * 0.114, Math.sin(ang) * 0.114, zSign * 0.051);
+      fin.rotation.z = ang;
+      alloyGroup.add(fin);
+    }
+  }
+
+  let caliperGroup: THREE.Group | null = null;
+  if (isFront && steerPivot) {
+    // Non-rotating crimson brake caliper mounted on steering knuckle inside steerPivot (5.5mm clear of spokes)
+    caliperGroup = new THREE.Group();
+    caliperGroup.visible = false;
+    const caliperMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.34, metalness: 0.42 });
+    const calBody = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.098, 0.028), caliperMat);
+    calBody.position.set(0.102, 0.036, zSign * 0.048);
+    calBody.rotation.z = -0.34;
+    caliperGroup.add(calBody);
+    const calPistonCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.026, 14), caliperMat);
+    calPistonCap.rotation.x = Math.PI / 2;
+    calPistonCap.position.set(0.102, 0.036, zSign * 0.049);
+    caliperGroup.add(calPistonCap);
+    steerPivot.add(caliperGroup);
+  }
 
   const barrelPts = [
     new THREE.Vector2(0.175, 0.045),
@@ -564,7 +724,7 @@ export function enhanceWheelAssembly(
   valve.position.set(0.172, 0.0, zSign * 0.088);
   wRoot.add(valve);
 
-  return { steelGroup, alloyGroup, hubCap, lugRing, centerDustCap };
+  return { steelGroup, alloyGroup, caliperGroup, hubCap, lugRing, centerDustCap };
 }
 
 /**
@@ -615,11 +775,32 @@ export function addInteriorCabinDetails(
     cabinGroup.add(sillPlate);
   }
 
-  // Front hinge-edge shut-face cap inside driver's doorLfPivot tucked safely inside the beltline curve (y <= 0.83, z <= 0.714)
+  // Front hinge-edge shut-face cap & classic 1973 driver inner door hardware flush-mounted on door card (z <= 0.634)
   const dh = doorRef.doorLfHinge;
   const doorFrontShutCap = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.44, 0.084), trimMat);
   doorFrontShutCap.position.set(-0.748 - dh.x, 0.605 - dh.y, 0.670 - dh.z);
   doorRef.doorLfPivot.add(doorFrontShutCap);
+
+  const doorArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.044, 0.044), rubberMat);
+  doorArmrest.position.set(-0.33 - dh.x, 0.715 - dh.y, 0.616 - dh.z);
+  doorRef.doorLfPivot.add(doorArmrest);
+
+  const crankShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.016, 10), chromeMat);
+  crankShaft.rotation.x = Math.PI / 2;
+  crankShaft.position.set(-0.48 - dh.x, 0.775 - dh.y, 0.624 - dh.z);
+  doorRef.doorLfPivot.add(crankShaft);
+  const crankArm = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.012, 0.008), chromeMat);
+  crankArm.position.set(-0.51 - dh.x, 0.762 - dh.y, 0.616 - dh.z);
+  crankArm.rotation.z = 0.35;
+  doorRef.doorLfPivot.add(crankArm);
+  const crankKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.007, 0.016, 10), trimMat);
+  crankKnob.rotation.x = Math.PI / 2;
+  crankKnob.position.set(-0.538 - dh.x, 0.751 - dh.y, 0.608 - dh.z);
+  doorRef.doorLfPivot.add(crankKnob);
+
+  const innerLatch = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.014, 0.010), chromeMat);
+  innerLatch.position.set(-0.39 - dh.x, 0.822 - dh.y, 0.614 - dh.z);
+  doorRef.doorLfPivot.add(innerLatch);
 
   // Driver footwell hanging pedals (clutch, brake, accelerator) visible when opening the door
   const pedalSpecs = [
@@ -734,7 +915,8 @@ export function addWheelhouseAndValanceLiners(
   const { rubberMat, trimMat } = mats;
   const linerGroup = new THREE.Group();
 
-  const tubGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.22, 20, 1, true, 0, Math.PI);
+  // thetaStart = PI * 0.5 -> after rotateX(PI/2), y = -r*cos(theta) spans [0..+r] ONLY (upper arch liner!)
+  const tubGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.22, 20, 1, true, Math.PI * 0.5, Math.PI);
   tubGeo.rotateX(Math.PI / 2);
 
   for (const axleX of [-1.411, 1.010]) {
@@ -743,15 +925,15 @@ export function addWheelhouseAndValanceLiners(
       tub.position.set(axleX, 0.295, zSign * 0.585);
       linerGroup.add(tub);
 
-      const innerWall = new THREE.Mesh(new THREE.CircleGeometry(0.36, 18, 0, Math.PI), rubberMat);
+      const innerWall = new THREE.Mesh(new THREE.CircleGeometry(0.35, 18, 0, Math.PI), rubberMat);
       if (zSign < 0) innerWall.rotation.y = Math.PI;
       innerWall.position.set(axleX, 0.295, zSign * 0.475);
       linerGroup.add(innerWall);
 
       if (axleX > 0) {
-        // Rear wheelhouse rear splash extension bridging cleanly down into the native mudflap (x=1.472..1.514)
-        const rearSplash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.20, 0.19), rubberMat);
-        rearSplash.position.set(1.425, 0.29, zSign * 0.605);
+        // Inner wheelhouse splash shield bridging lower valance seam to wheelwell behind rear tire
+        const rearSplash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.18), rubberMat);
+        rearSplash.position.set(1.435, 0.365, zSign * 0.592);
         linerGroup.add(rearSplash);
       }
     }
@@ -1049,5 +1231,240 @@ export function addRearBenchAndFuelHatch(
     spareWheelMount,
     latchLevers,
     fuelPlatePivot,
+  };
+}
+
+/**
+ * Adds toggleable 3D exterior styling extras ("7. Стиль 3D"):
+ * - Clean single front & rear mudflaps (stock black ИЖ rubber vs wide red rally)
+ * - Classic 1973 chrome + wood-slat roof expedition rack clamped onto roof rain gutters
+ * - Matte-black sport front chin spoiler / lip beneath the front apron.
+ */
+export function addExteriorStyleExtras(
+  carBodyGroup: THREE.Group,
+  mats: Pick<CarDetailsMaterials, 'chromeMat' | 'trimMat' | 'rubberMat'>
+): ExteriorStyleExtrasRefs {
+  const { chromeMat, trimMat, rubberMat } = mats;
+
+  const stockMudflapsGroup = new THREE.Group();
+  const rallyMudflapsGroup = new THREE.Group();
+  const rallyRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.44, metalness: 0.04 });
+  const aluBracketMat = new THREE.MeshStandardMaterial({ color: 0xa4acb6, roughness: 0.30, metalness: 0.80 });
+
+  // Clean dark rubber mudflaps tucked directly into front & rear wheelhouses (zero air gap, zero white badge)
+  for (const zSign of [-1, 1]) {
+    const axleFlaps = [
+      { x: -0.958, z: zSign * 0.608, hStock: 0.212, wStock: 0.180, yStock: 0.233, hRally: 0.242, wRally: 0.222, yRally: 0.236 },
+      { x: 1.466, z: zSign * 0.600, hStock: 0.232, wStock: 0.184, yStock: 0.242, hRally: 0.256, wRally: 0.236, yRally: 0.244 },
+    ];
+    for (const af of axleFlaps) {
+      // Stock 1973 ИЖ matte black rubber flap + upper wheelwell return flange + twin molded horizontal ribs
+      const sFlap = new THREE.Group();
+      sFlap.position.set(af.x, af.yStock, af.z);
+      sFlap.rotation.z = -0.07;
+
+      const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.011, af.hStock, af.wStock), rubberMat);
+      sFlap.add(sBody);
+      // Inner wheelhouse mounting block eliminating any daylight gap above or behind the flap
+      const sPocketFlange = new THREE.Mesh(
+        new THREE.BoxGeometry(0.056, 0.088, af.wStock * 0.86),
+        rubberMat
+      );
+      sPocketFlange.position.set(-0.024, af.hStock * 0.36, -zSign * 0.012);
+      sFlap.add(sPocketFlange);
+      const sBracket = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, af.wStock * 0.94), trimMat);
+      sBracket.position.y = af.hStock * 0.44;
+      sFlap.add(sBracket);
+      for (const ribY of [-af.hStock * 0.32, -af.hStock * 0.21]) {
+        const sRib = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.008, af.wStock * 0.88), trimMat);
+        sRib.position.y = ribY;
+        sFlap.add(sRib);
+      }
+      stockMudflapsGroup.add(sFlap);
+
+      // Rally wide crimson polyurethane flap + wheelwell flange + brushed alu retainer + 3 chrome rivets
+      const rFlap = new THREE.Group();
+      rFlap.position.set(af.x + 0.006, af.yRally, af.z + zSign * 0.010);
+      rFlap.rotation.z = -0.12;
+
+      const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.013, af.hRally, af.wRally), rallyRedMat);
+      rFlap.add(rBody);
+      const rPocketFlange = new THREE.Mesh(
+        new THREE.BoxGeometry(0.058, 0.092, af.wRally * 0.84),
+        rubberMat
+      );
+      rPocketFlange.position.set(-0.025, af.hRally * 0.36, -zSign * 0.016);
+      rFlap.add(rPocketFlange);
+      const rBar = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, af.wRally * 0.94), aluBracketMat);
+      rBar.position.y = af.hRally * 0.42;
+      rFlap.add(rBar);
+      for (const rz of [-0.068, 0, 0.068]) {
+        const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.019, 8), chromeMat);
+        rivet.rotation.z = Math.PI / 2;
+        rivet.position.set(0, af.hRally * 0.42, rz);
+        rFlap.add(rivet);
+      }
+      rallyMudflapsGroup.add(rFlap);
+    }
+  }
+  carBodyGroup.add(stockMudflapsGroup);
+  carBodyGroup.add(rallyMudflapsGroup);
+
+  // Classic 1973 chrome + varnished wood-slat roof rack clamped to drip rails
+  const roofRackGroup = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b4c1e, roughness: 0.42, metalness: 0.06 });
+
+  const makeRackTube = (p0: [number, number, number], p1: [number, number, number], rad = 0.007) => {
+    const a = new THREE.Vector3(...p0);
+    const b = new THREE.Vector3(...p1);
+    const dir = b.clone().sub(a);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, dir.length(), 10), chromeMat);
+    mesh.position.copy(a).addScaledVector(dir, 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    return mesh;
+  };
+
+  // Gutter clamp feet + chrome risers resting directly on exact Chassis roof drip rails
+  const mountXs: Array<{ x: number; railY: number; railZ: number }> = [
+    { x: -0.06, railY: 1.392, railZ: 0.642 },
+    { x: 0.72, railY: 1.345, railZ: 0.644 },
+  ];
+  for (const m of mountXs) {
+    for (const zSign of [-1, 1]) {
+      const clampFoot = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.016, 0.024), rubberMat);
+      clampFoot.position.set(m.x, m.railY + 0.006, zSign * m.railZ);
+      roofRackGroup.add(clampFoot);
+
+      const clampBracket = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.028, 0.016), chromeMat);
+      clampBracket.position.set(m.x, m.railY + 0.018, zSign * m.railZ);
+      roofRackGroup.add(clampBracket);
+
+      roofRackGroup.add(makeRackTube([m.x, m.railY + 0.022, zSign * m.railZ], [m.x, 1.472, zSign * 0.515], 0.008));
+    }
+    // Load crossbar
+    roofRackGroup.add(makeRackTube([m.x, 1.472, -0.525], [m.x, 1.472, 0.525], 0.0085));
+  }
+  // Upper basket guard rails (spanning x = -0.18 .. +0.86, y = 1.535)
+  for (const zSign of [-1, 1]) {
+    roofRackGroup.add(makeRackTube([-0.16, 1.472, zSign * 0.52], [0.84, 1.472, zSign * 0.52], 0.0075));
+    roofRackGroup.add(makeRackTube([-0.16, 1.532, zSign * 0.52], [0.84, 1.532, zSign * 0.52], 0.0075));
+    for (const vx of [-0.16, 0.18, 0.52, 0.84]) {
+      roofRackGroup.add(makeRackTube([vx, 1.472, zSign * 0.52], [vx, 1.532, zSign * 0.52], 0.0065));
+    }
+  }
+  roofRackGroup.add(makeRackTube([-0.16, 1.532, -0.52], [-0.16, 1.532, 0.52], 0.0075));
+  roofRackGroup.add(makeRackTube([0.84, 1.532, -0.52], [0.84, 1.532, 0.52], 0.0075));
+  roofRackGroup.add(makeRackTube([-0.16, 1.472, -0.52], [-0.16, 1.472, 0.52], 0.0075));
+  roofRackGroup.add(makeRackTube([0.84, 1.472, -0.52], [0.84, 1.472, 0.52], 0.0075));
+
+  // 6 varnished longitudinal wood slats
+  for (const sz of [-0.40, -0.24, -0.08, 0.08, 0.24, 0.40]) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.011, 0.056), woodMat);
+    slat.position.set(0.34, 1.480, sz);
+    roofRackGroup.add(slat);
+  }
+  roofRackGroup.visible = false;
+  carBodyGroup.add(roofRackGroup);
+
+  // Authentic 1970s Soviet Rally Kit: twin yellow bumper-mounted ФГ-119 fog lamps + brushed aluminum sump skid plate
+  const rallyFogGroup = new THREE.Group();
+  const fogLensMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfacc15,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0,
+    roughness: 0.10,
+    metalness: 0.06,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 2.2,
+  });
+
+  // Soft warm amber corona canvas for glowing fog lamps
+  const fogCoronaCanvas = document.createElement('canvas');
+  fogCoronaCanvas.width = 64;
+  fogCoronaCanvas.height = 64;
+  const fCtx = fogCoronaCanvas.getContext('2d')!;
+  const fGrad = fCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  fGrad.addColorStop(0, 'rgba(255,235,140,0.85)');
+  fGrad.addColorStop(0.45, 'rgba(245,180,35,0.32)');
+  fGrad.addColorStop(1, 'rgba(245,160,15,0)');
+  fCtx.fillStyle = fGrad;
+  fCtx.fillRect(0, 0, 64, 64);
+  const fogHaloTex = new THREE.CanvasTexture(fogCoronaCanvas);
+  fogHaloTex.colorSpace = THREE.SRGBColorSpace;
+  const fogHaloMat = new THREE.MeshBasicMaterial({
+    map: fogHaloTex,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const fogHalos: THREE.Mesh[] = [];
+
+  // Deep domed chrome bullet housing for ФГ-119 round lamp
+  const cupPts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.036, 0.008),
+    new THREE.Vector2(0.058, 0.028),
+    new THREE.Vector2(0.067, 0.052),
+    new THREE.Vector2(0.068, 0.064),
+  ];
+  const cupGeo = new THREE.LatheGeometry(cupPts, 28);
+  cupGeo.rotateZ(Math.PI / 2); // Open rim faces -X (forward)
+  const rimBezelGeo = new THREE.TorusGeometry(0.067, 0.005, 10, 28);
+  rimBezelGeo.rotateY(Math.PI / 2);
+  const fogLensGeo = new THREE.CylinderGeometry(0.063, 0.063, 0.012, 24);
+  fogLensGeo.rotateZ(Math.PI / 2);
+  const fogHaloGeo = new THREE.PlaneGeometry(0.22, 0.22);
+
+  for (const zSign of [-1, 1]) {
+    const fz = zSign * 0.278;
+
+    // Chrome L-bracket bolted onto front bumper top flange
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.008, 0.032), chromeMat);
+    foot.position.set(-2.062, 0.494, fz);
+    rallyFogGroup.add(foot);
+    const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.062, 0.020), chromeMat);
+    stalk.position.set(-2.054, 0.525, fz);
+    rallyFogGroup.add(stalk);
+    const pivotBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.028, 6), trimMat);
+    pivotBolt.rotation.x = Math.PI / 2;
+    pivotBolt.position.set(-2.056, 0.512, fz);
+    rallyFogGroup.add(pivotBolt);
+
+    // Lamp body centered ahead of grille & cleanly framing front plate
+    const lampCup = new THREE.Mesh(cupGeo, chromeMat);
+    lampCup.position.set(-2.036, 0.562, fz);
+    rallyFogGroup.add(lampCup);
+    const lampBezel = new THREE.Mesh(rimBezelGeo, chromeMat);
+    lampBezel.position.set(-2.100, 0.562, fz);
+    rallyFogGroup.add(lampBezel);
+    const lampLens = new THREE.Mesh(fogLensGeo, fogLensMat);
+    lampLens.position.set(-2.096, 0.562, fz);
+    rallyFogGroup.add(lampLens);
+
+    const fHalo = new THREE.Mesh(fogHaloGeo, fogHaloMat);
+    fHalo.rotation.y = -Math.PI / 2;
+    fHalo.position.set(-2.108, 0.562, fz);
+    fHalo.visible = false;
+    rallyFogGroup.add(fHalo);
+    fogHalos.push(fHalo);
+  }
+
+  rallyFogGroup.visible = false;
+  carBodyGroup.add(rallyFogGroup);
+
+  return {
+    stockMudflapsGroup,
+    rallyMudflapsGroup,
+    roofRackGroup,
+    rallyFogGroup,
+    fogLensMat,
+    fogHaloMat,
+    fogHalos,
+    dispose: () => {
+      fogHaloTex.dispose();
+    },
   };
 }

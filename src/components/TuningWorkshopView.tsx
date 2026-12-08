@@ -72,7 +72,7 @@ interface TuningWorkshopViewProps {
   onFaceliftChange: (f: FaceliftStyle) => void;
   lights: DashboardLightsState;
   partStyles: PartStyleConfig;
-  onPartStylesChange: (next: PartStyleConfig) => void;
+  onPartStylesChange: React.Dispatch<React.SetStateAction<PartStyleConfig>>;
   ambientC: number;
   onAmbientChange: (c: number) => void;
   altitudeM: number;
@@ -255,9 +255,11 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                   compact={stage3d === 'split'}
                   engine={cfg.engine}
                   compression={spec.compression}
+                  gearboxId={cfg.gearboxId}
                   snapRef={snapRef}
                   liveRef={liveRef}
                   cutawayOpen
+                  onSelectSection={setSection}
                   heightClass={stage3d === 'split' ? 'h-[168px] shrink-0' : 'h-[190px] shrink-0'}
                 />
               )}
@@ -406,6 +408,7 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
               <button
                 key={s.id}
                 type="button"
+                data-testid={`tune-section-${s.id}`}
                 data-active={section === s.id}
                 onClick={() => setSection(s.id)}
                 className="izh-btn px-2 py-0.5 text-[9.5px]"
@@ -1122,7 +1125,7 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                         key={g.id}
                         type="button"
                         data-active={partStyles.grille === g.id}
-                        onClick={() => onPartStylesChange({ ...partStyles, grille: g.id })}
+                        onClick={() => onPartStylesChange((prev) => ({ ...prev, grille: g.id }))}
                         title={g.hint}
                         className="izh-btn px-2 py-1 text-[10px]"
                       >
@@ -1139,7 +1142,7 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                         key={h.id}
                         type="button"
                         data-active={partStyles.head === h.id}
-                        onClick={() => onPartStylesChange({ ...partStyles, head: h.id })}
+                        onClick={() => onPartStylesChange((prev) => ({ ...prev, head: h.id }))}
                         title={h.hint}
                         className="izh-btn px-2 py-1 text-[10px]"
                       >
@@ -1150,18 +1153,68 @@ export const TuningWorkshopView: React.FC<TuningWorkshopViewProps> = ({
                   <div className="mb-1 font-mono text-[10px] font-bold uppercase text-[#6b6353]">
                     Колёса и колпаки
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="mb-2.5 flex flex-wrap gap-1.5">
                     {PART_STYLE_OPTIONS.wheel.map((w) => (
                       <button
                         key={w.id}
                         type="button"
                         data-active={partStyles.wheel === w.id}
-                        onClick={() => onPartStylesChange({ ...partStyles, wheel: w.id })}
+                        onClick={() => onPartStylesChange((prev) => ({ ...prev, wheel: w.id }))}
                         title={w.hint}
                         className="izh-btn px-2 py-1 text-[10px]"
                       >
                         {w.label}
                       </button>
+                    ))}
+                  </div>
+
+                  <div className="mb-1 font-mono text-[10px] font-bold uppercase text-[#6b6353]">
+                    Брызговики
+                  </div>
+                  <div className="mb-2.5 flex flex-wrap gap-1.5">
+                    {PART_STYLE_OPTIONS.mudflaps.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        data-testid={`style-mudflaps-${m.id}`}
+                        data-active={(partStyles.mudflaps ?? 'stock') === m.id}
+                        onClick={() => onPartStylesChange((prev) => ({ ...prev, mudflaps: m.id }))}
+                        title={m.hint}
+                        className="izh-btn px-2 py-1 text-[10px]"
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mb-1 font-mono text-[10px] font-bold uppercase text-[#6b6353]">
+                    Доп. обвес 3D и подкапотка
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-mono text-[10.5px]">
+                    {(
+                      [
+                        ['roofRack', 'Экспедиционный багажник на крышу'],
+                        ['rallyFog', 'Ралли-ПТФ ФГ-119'],
+                        ['strutBrace', 'Распорка стаканов под капотом'],
+                      ] as const
+                    ).map(([flag, label]) => (
+                      <label
+                        key={flag}
+                        className="flex cursor-pointer items-center gap-1.5 border border-[#2b2b2b]/40 bg-[#f4efe6] px-2 py-1"
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid={`style-extra-${flag}`}
+                          checked={Boolean(partStyles[flag])}
+                          onChange={(e) =>
+                            onPartStylesChange((prev) => ({
+                              ...prev,
+                              [flag]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>{label}</span>
+                      </label>
                     ))}
                   </div>
                 </div>

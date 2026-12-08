@@ -9,6 +9,7 @@ import type {
   GearboxSpec,
   HeadId,
   InductionId,
+  MudflapStyle,
   PartStyleConfig,
   PedalFeel,
   VehicleConfig,
@@ -635,6 +636,10 @@ export const PART_STYLE_DEFAULT: PartStyleConfig = {
   rimR: 205,
   hBord: 22,
   tBord: 7,
+  mudflaps: 'stock',
+  roofRack: false,
+  rallyFog: false,
+  strutBrace: false,
 };
 
 export const PART_STYLE_OPTIONS = {
@@ -671,6 +676,11 @@ export const PART_STYLE_OPTIONS = {
     { id: 'murena', label: 'Мурена', hint: 'Коричнево-оранжевый заводской' },
     { id: 'baltika', label: 'Балтика', hint: 'Серо-голубой заводской' },
   ],
+  mudflaps: [
+    { id: 'stock', label: 'Штат ИЖ', hint: 'Классические чёрные резиновые брызговики' },
+    { id: 'rally', label: 'Ралли красные', hint: 'Широкие раллийные брызговики с кронштейнами' },
+    { id: 'none', label: 'Без брызговиков', hint: 'Чистые колёсные арки без брызговиков' },
+  ] as { id: MudflapStyle; label: string; hint: string }[],
 } as const;
 
 export interface ShowroomPreset {
@@ -809,7 +819,7 @@ export const SHOWROOM_PRESETS: ShowroomPreset[] = [
     desc: 'Спорт-прототип УЗАМ 2.0 (88×80), ГБЦ-248, вал 300°/11.5, 4 дросселя (ITB), паук 4-1 63 мм, отсечка 7000, АИ-98, КПП Ford Sierra Type 9 + ГП 4.44 (ВАЗ).',
     facelift: '1982',
     bodyColor: 'corrida',
-    partStyle: { grille: 'azlk', head: 'azlk-rally' },
+    partStyle: { grille: 'azlk', head: 'azlk-rally', mudflaps: 'rally', rallyFog: true },
     cfg: {
       presetId: 'custom',
       engine: normalizeEngineConfig({
@@ -861,7 +871,7 @@ export const SHOWROOM_PRESETS: ShowroomPreset[] = [
     desc: 'Дефорс под АИ-80 (СЖ ~6.9:1, УОЗ 6°), +400 кг груза в багажнике и ГТЦ ВАЗ-2108 Ø20.64 (недостаточный объём для 8-поршневых суппортов).',
     facelift: '1982',
     bodyColor: 'beige101',
-    partStyle: { grille: 'black', head: 'round-82' },
+    partStyle: { grille: 'black', head: 'round-82', roofRack: true },
     cfg: {
       presetId: 'uzam412',
       engine: normalizeEngineConfig({
@@ -1149,6 +1159,7 @@ const VALID_GRILLES: Set<string> = new Set(PART_STYLE_OPTIONS.grille.map((x) => 
 const VALID_TAILS: Set<string> = new Set(PART_STYLE_OPTIONS.tail.map((x) => x.id));
 const VALID_WHEELS: Set<string> = new Set(PART_STYLE_OPTIONS.wheel.map((x) => x.id));
 const VALID_PAINTS: Set<string> = new Set(PART_STYLE_OPTIONS.paint.map((x) => x.id));
+const VALID_MUDFLAPS: Set<string> = new Set(PART_STYLE_OPTIONS.mudflaps.map((x) => x.id));
 
 export function loadPartStyles(): PartStyleConfig {
   try {
@@ -1166,6 +1177,10 @@ export function loadPartStyles(): PartStyleConfig {
       rimR: num(p.rimR, PART_STYLE_DEFAULT.rimR, 185, 240),
       hBord: num(p.hBord, PART_STYLE_DEFAULT.hBord, 6, 26),
       tBord: num(p.tBord, PART_STYLE_DEFAULT.tBord, 3, 18),
+      mudflaps: p.mudflaps && VALID_MUDFLAPS.has(p.mudflaps) ? (p.mudflaps as MudflapStyle) : 'stock',
+      roofRack: typeof p.roofRack === 'boolean' ? p.roofRack : false,
+      rallyFog: typeof p.rallyFog === 'boolean' ? p.rallyFog : false,
+      strutBrace: typeof p.strutBrace === 'boolean' ? p.strutBrace : false,
     };
   } catch {
     return { ...PART_STYLE_DEFAULT };

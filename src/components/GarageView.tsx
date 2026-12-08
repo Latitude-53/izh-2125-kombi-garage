@@ -287,6 +287,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
               <Engine3DScene
                 engine={cfg.engine}
                 compression={compression}
+                gearboxId={cfg.gearboxId}
                 snapRef={snapRef}
                 liveRef={liveRef}
                 explodeFrac={explode3d}
@@ -312,6 +313,7 @@ export const GarageView: React.FC<GarageViewProps> = ({
                   compact
                   engine={cfg.engine}
                   compression={compression}
+                  gearboxId={cfg.gearboxId}
                   snapRef={snapRef}
                   liveRef={liveRef}
                   explodeFrac={explode3d}

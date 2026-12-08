@@ -200,8 +200,17 @@ test('Showroom presets map to authentic 1973/1982/Rally AZLK front-end styles', 
 
   assert.deepEqual(stock82.partStyle, { grille: 'black', head: 'round-82' });
   assert.deepEqual(early73.partStyle, { grille: 'izh-ref', head: 'izh-ref' });
-  assert.deepEqual(rally20.partStyle, { grille: 'azlk', head: 'azlk-rally' });
-  assert.deepEqual(cargo.partStyle, { grille: 'black', head: 'round-82' });
+  assert.deepEqual(rally20.partStyle, {
+    grille: 'azlk',
+    head: 'azlk-rally',
+    mudflaps: 'rally',
+    rallyFog: true,
+  });
+  assert.deepEqual(cargo.partStyle, {
+    grille: 'black',
+    head: 'round-82',
+    roofRack: true,
+  });
 });
 
 test('FWD azlk2141_5 removed in favor of RWD Ford Sierra Type 9, vaz2107_5 renamed, IZH/VAZ FDs annotated', async () => {
@@ -276,4 +285,40 @@ test('twinCarb (Weber/Dellorto) increases power, updates spec.carbName, and supp
   assert.ok(singleIssues.some((i) => i.text.includes('Штатный карбюратор')));
   assert.equal(twinIssues.some((i) => i.text.includes('Штатный карбюратор')), false);
 });
+
+test('3D Gearbox profile (4MT/5MT/AT), 4-stroke flame phases, and exterior style defaults work consistently', async () => {
+  const { getGearbox3DProfile, getStrokeVisualColor } = await import('./gearbox3d');
+  const { PART_STYLE_DEFAULT, PART_STYLE_OPTIONS } = await import('./catalog');
+
+  assert.equal(PART_STYLE_DEFAULT.mudflaps, 'stock');
+  assert.equal(PART_STYLE_DEFAULT.roofRack, false);
+  assert.equal(PART_STYLE_DEFAULT.rallyFog, false);
+  assert.equal(PART_STYLE_DEFAULT.strutBrace, false);
+  assert.deepEqual(
+    PART_STYLE_OPTIONS.mudflaps.map((m) => m.id),
+    ['stock', 'rally', 'none']
+  );
+
+  const gb4N = getGearbox3DProfile('izh2125_4', 0);
+  assert.equal(gb4N.kind, '4mt');
+  assert.equal(gb4N.outputSpinMult, 0);
+
+  const gb5G1 = getGearbox3DProfile('sierra_type9_5', 1);
+  assert.equal(gb5G1.kind, '5mt');
+  assert.ok(gb5G1.outputSpinMult > 0 && gb5G1.outputSpinMult < 0.35);
+
+  const gb5G5 = getGearbox3DProfile('sierra_type9_5', 5);
+  assert.ok(gb5G5.outputSpinMult > 1.1);
+
+  const gbAtRev = getGearbox3DProfile('aisin_a42dl', -1);
+  assert.equal(gbAtRev.kind, 'at');
+  assert.ok(gbAtRev.outputSpinMult < 0);
+
+  assert.equal(getStrokeVisualColor(30, false).opacity, 0);
+  assert.equal(getStrokeVisualColor(40, true).colorHex, 0xff7b1c);
+  assert.equal(getStrokeVisualColor(250, true).colorHex, 0xd9480f);
+  assert.equal(getStrokeVisualColor(450, true).colorHex, 0x38bdf8);
+  assert.equal(getStrokeVisualColor(640, true).colorHex, 0xfde68a);
+});
+
 

@@ -297,6 +297,8 @@ export interface CompareSnapshot {
   setup: Partial<VehicleConfig>;
 }
 
+export type MudflapStyle = 'stock' | 'rally' | 'none';
+
 export interface PartStyleConfig {
   head: string;
   grille: string;
@@ -306,6 +308,10 @@ export interface PartStyleConfig {
   rimR: number;
   hBord: number;
   tBord: number;
+  mudflaps?: MudflapStyle;
+  roofRack?: boolean;
+  rallyFog?: boolean;
+  strutBrace?: boolean;
 }
 
 export interface DashboardLightsState {

@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ENGINE_CONSTANTS } from '../sim/catalog';
 import { calcCamPhaseTiming, clamp, pistonTravelMm } from '../sim/engineModel';
+import {
+  getGearbox3DProfile,
+  getStrokeVisualColor,
+  type EngineHotspotSection,
+} from '../sim/gearbox3d';
 import type { EngineConfig, SimSnapshot } from '../sim/types';
 import { createAutomotiveEnvTexture } from './studioEnv';
 import {
@@ -18,11 +23,13 @@ import {
 
 import type { LiveCarTelemetry } from './IzhGarageScene';
 
+export type { EngineHotspotSection };
 export type Engine3DViewPreset = 'cutaway' | 'iso' | 'top' | 'front';
 
 interface Engine3DSceneProps {
   engine: EngineConfig;
   compression: number;
+  gearboxId?: string;
   snapRef: React.MutableRefObject<SimSnapshot>;
   liveRef?: React.MutableRefObject<LiveCarTelemetry>;
   manualCrankDeg?: number | null;
@@ -30,6 +37,7 @@ interface Engine3DSceneProps {
   cutawayOpen?: boolean;
   heightClass?: string;
   compact?: boolean;
+  onSelectSection?: (section: EngineHotspotSection) => void;
 }
 
 function detectSoftwareWebgl(): boolean {
@@ -140,6 +148,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
   ({
     engine,
     compression,
+    gearboxId,
     snapRef,
     liveRef,
     manualCrankDeg = null,
@@ -147,11 +156,17 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
     cutawayOpen = true,
     heightClass = 'h-full min-h-[240px]',
     compact = false,
+    onSelectSection,
   }) => {
     const mountRef = useRef<HTMLDivElement | null>(null);
     const [camPreset, setCamPreset] = useState<Engine3DViewPreset>('cutaway');
     const [localCutaway, setLocalCutaway] = useState<boolean>(cutawayOpen);
+    const [showGearbox, setShowGearbox] = useState<boolean>(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [hoveredHotspot, setHoveredHotspot] = useState<{
+      section: EngineHotspotSection;
+      title: string;
+    } | null>(null);
     const [hudReadout, setHudReadout] = useState({
       phase: 'ВПУСК',
       deg: 0,
@@ -173,25 +188,32 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
       return () => window.removeEventListener('keydown', onKeyDown);
     }, [isFullscreen]);
 
+    const onSelectSectionRef = useRef(onSelectSection);
+    onSelectSectionRef.current = onSelectSection;
+
     const propsRef = useRef({
       engine,
       compression,
+      gearboxId,
       manualCrankDeg,
       explodeFrac,
       cutawayOpen: localCutaway,
+      showGearbox,
       camPreset,
     });
     propsRef.current = {
       engine,
       compression,
+      gearboxId,
       manualCrankDeg,
       explodeFrac,
       cutawayOpen: localCutaway,
+      showGearbox,
       camPreset,
     };
 
     const apiRef = useRef<{
-      setView: (v: Engine3DViewPreset) => void;
+      setView: (v: Engine3DViewPreset, withGb?: boolean) => void;
     } | null>(null);
 
     useEffect(() => {
@@ -930,11 +952,67 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
         });
       }
 
-      // Bakelite Distributor + Brass Vacuum Advance Canister + Mechanical Fuel Pump
-      const distBody = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.054, 24), distCapMat);
-      distBody.position.set(-0.205, 0.145, 0.09);
-      distBody.rotation.x = 0.32;
-      cantGroup.add(distBody);
+      // Cutaway Bakelite Distributor + Rotating 0.5x Brass Rotor + 4 Brass Terminals + Vacuum Pod
+      const distGroup = new THREE.Group();
+      distGroup.position.set(-0.205, 0.145, 0.09);
+      distGroup.rotation.x = 0.32;
+      cantGroup.add(distGroup);
+
+      const distStalk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.012, 0.032, 20),
+        aluBlockMat
+      );
+      distStalk.position.y = -0.018;
+      distGroup.add(distStalk);
+
+      const distBreakerPlate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, 0.004, 20),
+        bronzeMat
+      );
+      distBreakerPlate.position.y = -0.001;
+      distGroup.add(distBreakerPlate);
+
+      const distRotorGroup = new THREE.Group();
+      distRotorGroup.position.y = 0.007;
+      const rotorHub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 14),
+        ringMat
+      );
+      distRotorGroup.add(rotorHub);
+      const rotorBlade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.004, 0.0032, 0.017),
+        bronzeMat
+      );
+      rotorBlade.position.set(0, 0.004, 0.0065);
+      distRotorGroup.add(rotorBlade);
+      distGroup.add(distRotorGroup);
+
+      const distCapShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.021, 0.022, 0.03, 24),
+        distCapMat
+      );
+      distCapShell.position.y = 0.016;
+      distGroup.add(distCapShell);
+
+      const distCapRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.0215, 0.0016, 8, 24),
+        cutFaceMat
+      );
+      distCapRim.rotation.x = Math.PI / 2;
+      distCapRim.position.y = 0.002;
+      distGroup.add(distCapRim);
+
+      const postGeo = new THREE.CylinderGeometry(0.0023, 0.0023, 0.014, 8);
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2;
+        const post = new THREE.Mesh(postGeo, bronzeMat);
+        post.position.set(Math.cos(a) * 0.014, 0.023, Math.sin(a) * 0.014);
+        distGroup.add(post);
+      }
+      const centerPost = new THREE.Mesh(postGeo, bronzeMat);
+      centerPost.position.set(0, 0.026, 0);
+      distGroup.add(centerPost);
+
       const vacuumPod = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.011, 16), bronzeMat);
       vacuumPod.rotation.z = Math.PI / 2;
       vacuumPod.position.set(-0.182, 0.138, 0.102);
@@ -1224,21 +1302,293 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
       ex41Group.add(collector41);
       ex41Group.visible = false;
 
-      // Camera view helper
-      const setView = (v: Engine3DViewPreset) => {
-        if (v === 'iso') {
-          camera.position.set(0.52, 0.35, 0.72);
-        } else if (v === 'top') {
-          camera.position.set(0.01, 0.82, 0.24);
-        } else if (v === 'front') {
-          camera.position.set(-0.80, 0.18, 0.22);
-        } else {
-          camera.position.set(-0.34, 0.24, 0.94);
+      // 9. Toggleable Cutaway Gearbox Assembly (+ КПП bolted behind flywheel at x = +0.26)
+      const gearboxGroup = new THREE.Group();
+      gearboxGroup.position.set(0.26, 0, 0);
+      gearboxGroup.visible = false;
+      cantGroup.add(gearboxGroup);
+
+      // Clutch pressure plate + bronze friction ring
+      const clutchCover = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.094, 0.098, 0.022, 32, 1, true, Math.PI * 0.3, Math.PI * 1.4),
+        steelCrankMat
+      );
+      clutchCover.rotation.z = Math.PI / 2;
+      clutchCover.position.set(0.012, 0, 0);
+      gearboxGroup.add(clutchCover);
+
+      const clutchDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.088, 0.088, 0.008, 32),
+        bronzeMat
+      );
+      clutchDisc.rotation.z = Math.PI / 2;
+      clutchDisc.position.set(0.008, 0, 0);
+      gearboxGroup.add(clutchDisc);
+
+      // Cutaway Aluminum Bellhousing (front cutaway facing +Z open!)
+      const bellWall = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.124, 0.082, 0.115, 28, 1, true, Math.PI * 0.42, Math.PI * 1.18),
+        aluBlockMat
+      );
+      bellWall.rotation.z = Math.PI / 2;
+      bellWall.position.set(0.062, 0, 0);
+      gearboxGroup.add(bellWall);
+
+      const bellBackWeb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.115, 0.18, 0.016),
+        aluBlockMat
+      );
+      bellBackWeb.position.set(0.062, 0, -0.085);
+      gearboxGroup.add(bellBackWeb);
+
+      // Cutaway Gearbox Main Case + Top Shifter Turret
+      const gbBackCase = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.165, 0.022), aluBlockMat);
+      gbBackCase.position.set(0.22, -0.025, -0.078);
+      gearboxGroup.add(gbBackCase);
+
+      const gbBottomPan = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.018, 0.145), aluBlockMat);
+      gbBottomPan.position.set(0.22, -0.105, -0.012);
+      gearboxGroup.add(gbBottomPan);
+
+      const gbTopLid = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.016, 0.11), aluBlockMat);
+      gbTopLid.position.set(0.22, 0.056, -0.025);
+      gearboxGroup.add(gbTopLid);
+
+      const gbCutTopEdge = new THREE.Mesh(new THREE.BoxGeometry(0.202, 0.006, 0.008), cutFaceMat);
+      gbCutTopEdge.position.set(0.22, 0.056, 0.032);
+      gearboxGroup.add(gbCutTopEdge);
+      const gbCutBotEdge = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.006, 0.008), cutFaceMat);
+      gbCutBotEdge.position.set(0.22, -0.105, 0.06);
+      gearboxGroup.add(gbCutBotEdge);
+
+      const shifterTurret = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.055, 16), steelCrankMat);
+      shifterTurret.position.set(0.28, 0.082, -0.02);
+      gearboxGroup.add(shifterTurret);
+      const shifterStick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 12), polishedJournalMat);
+      shifterStick.position.set(0.295, 0.135, -0.02);
+      shifterStick.rotation.z = -0.25;
+      gearboxGroup.add(shifterStick);
+
+      // 5MT Extension Sandwich Housing
+      const gb5thHousing = new THREE.Group();
+      const fifthCase = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.145, 0.028), aluBlockMat);
+      fifthCase.position.set(0.352, -0.025, -0.072);
+      gb5thHousing.add(fifthCase);
+      const fifthGearRing = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.018, 22), bronzeMat);
+      fifthGearRing.rotation.z = Math.PI / 2;
+      fifthGearRing.position.set(0.352, 0, 0);
+      gb5thHousing.add(fifthGearRing);
+      gb5thHousing.visible = false;
+      gearboxGroup.add(gb5thHousing);
+
+      // Aisin AT Fluid Torque Converter + Planetary Carrier Group
+      const gbAtGroup = new THREE.Group();
+      const tcTorus = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.026, 14, 32), elecBlueMat);
+      tcTorus.rotation.y = Math.PI / 2;
+      tcTorus.position.set(0.052, 0, 0);
+      gbAtGroup.add(tcTorus);
+      const tcFinRing = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.036, 28, 1, true), bronzeMat);
+      tcFinRing.rotation.z = Math.PI / 2;
+      tcFinRing.position.set(0.052, 0, 0);
+      gbAtGroup.add(tcFinRing);
+      const planetDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.135, 24, 1, true), steelCrankMat);
+      planetDrum.rotation.z = Math.PI / 2;
+      planetDrum.position.set(0.20, 0, 0);
+      gbAtGroup.add(planetDrum);
+      gbAtGroup.visible = false;
+      gearboxGroup.add(gbAtGroup);
+
+      // Spinning Input Shaft (1:1 crank speed)
+      const gbInputShaftGroup = new THREE.Group();
+      const inShaftBar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.15, 18), polishedJournalMat);
+      inShaftBar.rotation.z = Math.PI / 2;
+      inShaftBar.position.set(0.065, 0, 0);
+      gbInputShaftGroup.add(inShaftBar);
+      const inDriveGear = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 20), bronzeMat);
+      inDriveGear.rotation.z = Math.PI / 2;
+      inDriveGear.position.set(0.132, 0, 0);
+      gbInputShaftGroup.add(inDriveGear);
+      gearboxGroup.add(gbInputShaftGroup);
+
+      // Spinning Countershaft / Layshaft Cluster (y = -0.056)
+      const gbCounterShaftGroup = new THREE.Group();
+      gbCounterShaftGroup.position.set(0, -0.056, 0);
+      const layShaftBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.21, 16), steelCrankMat);
+      layShaftBar.rotation.z = Math.PI / 2;
+      layShaftBar.position.set(0.225, 0, 0);
+      gbCounterShaftGroup.add(layShaftBar);
+      const counterRadii = [0.042, 0.035, 0.028, 0.022];
+      for (let gi = 0; gi < counterRadii.length; gi += 1) {
+        const cg = new THREE.Mesh(
+          new THREE.CylinderGeometry(counterRadii[gi], counterRadii[gi], 0.018, 20),
+          steelCrankMat
+        );
+        cg.rotation.z = Math.PI / 2;
+        cg.position.set(0.132 + gi * 0.045, 0, 0);
+        gbCounterShaftGroup.add(cg);
+      }
+      gearboxGroup.add(gbCounterShaftGroup);
+
+      // Spinning Synchronized Output Shaft + Companion Flange Yoke
+      const gbOutputShaftGroup = new THREE.Group();
+      const outShaftBar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.26, 18), polishedJournalMat);
+      outShaftBar.rotation.z = Math.PI / 2;
+      outShaftBar.position.set(0.285, 0, 0);
+      gbOutputShaftGroup.add(outShaftBar);
+      const outRadii = [0.028, 0.034, 0.041];
+      for (let gi = 0; gi < outRadii.length; gi += 1) {
+        const og = new THREE.Mesh(
+          new THREE.CylinderGeometry(outRadii[gi], outRadii[gi], 0.019, 22),
+          bronzeMat
+        );
+        og.rotation.z = Math.PI / 2;
+        og.position.set(0.177 + gi * 0.045, 0, 0);
+        gbOutputShaftGroup.add(og);
+      }
+      const tailCone = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.046, 0.032, 0.095, 22, 1, true, Math.PI * 0.35, Math.PI * 1.3),
+        aluBlockMat
+      );
+      tailCone.rotation.z = Math.PI / 2;
+      tailCone.position.set(0.355, 0, 0);
+      gearboxGroup.add(tailCone);
+
+      const yokeFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.014, 18), steelCrankMat);
+      yokeFlange.rotation.z = Math.PI / 2;
+      yokeFlange.position.set(0.415, 0, 0);
+      gbOutputShaftGroup.add(yokeFlange);
+      for (const yz of [-0.024, 0.024]) {
+        const yokeEar = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.008), steelCrankMat);
+        yokeEar.position.set(0.428, 0, yz);
+        gbOutputShaftGroup.add(yokeEar);
+      }
+      gearboxGroup.add(gbOutputShaftGroup);
+
+      // 10. Dedicated Invisible Raycaster Hotspot Proxy Colliders
+      const hotspotHitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const hotspotTargets: THREE.Mesh[] = [];
+      const registerHotspot = (
+        section: EngineHotspotSection,
+        title: string,
+        size: [number, number, number],
+        pos: [number, number, number]
+      ): THREE.Mesh => {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), hotspotHitMat);
+        box.position.set(pos[0], pos[1], pos[2]);
+        box.userData.hotspotSection = section;
+        box.userData.hotspotTitle = title;
+        cantGroup.add(box);
+        hotspotTargets.push(box);
+        return box;
+      };
+      registerHotspot('block', '1. Блок и КШМ', [0.44, 0.19, 0.18], [0, 0.07, 0]);
+      registerHotspot('cam', '2. ГБЦ, ГРМ и клапаны', [0.45, 0.14, 0.16], [0, 0.25, 0]);
+      registerHotspot('intake', '3. Впуск / Выпуск', [0.42, 0.16, 0.16], [0, 0.23, -0.16]);
+      registerHotspot('fuel', '4. Топливо / Зажигание', [0.16, 0.14, 0.14], [-0.17, 0.16, 0.09]);
+      const gearboxHotspotMesh = registerHotspot(
+        'gearbox',
+        '5. КПП и маховик',
+        [0.42, 0.22, 0.20],
+        [0.44, 0, 0]
+      );
+      gearboxHotspotMesh.visible = false;
+
+      // Smooth damped camera goal controller (auto-cancels when user starts OrbitControls interaction)
+      let camGoalActive = false;
+      const camGoalPos = new THREE.Vector3(-0.34, 0.24, 0.94);
+      const camGoalTarget = new THREE.Vector3(-0.01, 0.09, 0);
+
+      const getCameraPoseForView = (v: Engine3DViewPreset, withGb: boolean) => {
+        if (withGb) {
+          const target: [number, number, number] = [0.15, 0.09, 0];
+          if (v === 'iso') return { pos: [0.68, 0.36, 0.88] as const, target };
+          if (v === 'top') return { pos: [0.15, 0.98, 0.26] as const, target };
+          if (v === 'front') return { pos: [-0.88, 0.2, 0.26] as const, target };
+          return { pos: [-0.22, 0.26, 1.15] as const, target };
         }
-        controls.target.set(-0.01, 0.09, 0);
-        controls.update();
+        const target: [number, number, number] = [-0.01, 0.09, 0];
+        if (v === 'iso') return { pos: [0.52, 0.35, 0.72] as const, target };
+        if (v === 'top') return { pos: [0.01, 0.82, 0.24] as const, target };
+        if (v === 'front') return { pos: [-0.8, 0.18, 0.22] as const, target };
+        return { pos: [-0.34, 0.24, 0.94] as const, target };
+      };
+
+      const setView = (v: Engine3DViewPreset, withGb = propsRef.current.showGearbox) => {
+        const pose = getCameraPoseForView(v, withGb);
+        camGoalPos.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+        camGoalTarget.set(pose.target[0], pose.target[1], pose.target[2]);
+        camGoalActive = true;
       };
       apiRef.current = { setView };
+
+      const onOrbitStart = () => {
+        camGoalActive = false;
+      };
+      controls.addEventListener('start', onOrbitStart);
+
+      // Pointer raycaster for hover hints + <5px drag click navigation
+      const raycaster = new THREE.Raycaster();
+      const pointerNdc = new THREE.Vector2();
+      let lastHoverMs = 0;
+      let downX = 0;
+      let downY = 0;
+      let lastHoveredSection: EngineHotspotSection | null = null;
+
+      const pickHotspot = (clientX: number, clientY: number) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, camera);
+        const hits = raycaster.intersectObjects(hotspotTargets, false);
+        if (hits.length === 0) return null;
+        const hit = hits[0].object;
+        const sec = hit.userData.hotspotSection as EngineHotspotSection | undefined;
+        const title = hit.userData.hotspotTitle as string | undefined;
+        return sec && title ? { section: sec, title } : null;
+      };
+
+      const onPointerMove = (e: PointerEvent) => {
+        if (e.buttons !== 0) return;
+        const nowMs = performance.now();
+        if (nowMs - lastHoverMs < 50) return;
+        lastHoverMs = nowMs;
+        const picked = pickHotspot(e.clientX, e.clientY);
+        const nextSec = picked?.section ?? null;
+        renderer.domElement.style.cursor = picked ? 'pointer' : 'grab';
+        if (nextSec !== lastHoveredSection) {
+          lastHoveredSection = nextSec;
+          setHoveredHotspot(picked);
+        }
+      };
+
+      const onPointerDown = (e: PointerEvent) => {
+        downX = e.clientX;
+        downY = e.clientY;
+      };
+
+      const onPointerUp = (e: PointerEvent) => {
+        const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (moved >= 5) return;
+        const picked = pickHotspot(e.clientX, e.clientY);
+        if (picked) {
+          onSelectSectionRef.current?.(picked.section);
+        }
+      };
+
+      const onPointerLeave = () => {
+        renderer.domElement.style.cursor = 'grab';
+        if (lastHoveredSection !== null) {
+          lastHoveredSection = null;
+          setHoveredHotspot(null);
+        }
+      };
+
+      renderer.domElement.style.cursor = 'grab';
+      renderer.domElement.addEventListener('pointermove', onPointerMove);
+      renderer.domElement.addEventListener('pointerdown', onPointerDown);
+      renderer.domElement.addEventListener('pointerup', onPointerUp);
+      renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
       let disposed = false;
       let rafId = 0;
@@ -1271,9 +1621,12 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
       resize();
 
       let thetaDeg = 0;
+      let prevThetaDeg = 0;
+      let gbOutputAngle = 0;
       let explodeSmooth = 0;
       let prevT = performance.now();
       let hudTick = 0;
+      let prevDistCut: boolean | null = null;
 
       const stepFrame = (now: number) => {
         const dt = Math.min(0.06, Math.max(0.001, (now - prevT) / 1000));
@@ -1281,9 +1634,11 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
 
         const {
           engine: eng,
+          gearboxId: activeGbId,
           manualCrankDeg: manualDeg,
           explodeFrac: targetExplode,
           cutawayOpen: showCut,
+          showGearbox: gbVisible,
           camPreset: activeCamPreset,
         } = propsRef.current;
         const snap = snapRef.current;
@@ -1292,7 +1647,9 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
         const liveRpm = live?.rpm ?? snap.rpm;
         const liveVib = live?.vibration ?? snap.vibration;
         const liveChoke = live?.choke ?? snap.choke;
+        const liveGear = live?.gear ?? snap.gear;
 
+        prevThetaDeg = thetaDeg;
         if (manualDeg !== null) {
           thetaDeg = ((manualDeg % 720) + 720) % 720;
         } else {
@@ -1359,15 +1716,52 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
         vcFrontWall.visible = !showCut;
         exhaustGroup.visible = !showCut || explodeSmooth > 0.15 || activeCamPreset !== 'cutaway';
 
+        // Translucent cutaway Bakelite distributor cap
+        if (prevDistCut !== showCut) {
+          prevDistCut = showCut;
+          distCapMat.transparent = showCut;
+          distCapMat.opacity = showCut ? 0.34 : 1.0;
+          distCapMat.depthWrite = !showCut;
+          distCapMat.needsUpdate = true;
+        }
+
+        // Toggleable Cutaway Gearbox sync (4MT / 5MT / AT)
+        gearboxGroup.visible = gbVisible;
+        gearboxHotspotMesh.visible = gbVisible;
+        const gbProfile = getGearbox3DProfile(activeGbId, liveGear);
+        if (gbVisible) {
+          const isAt = gbProfile.kind === 'at';
+          const is5Mt = gbProfile.kind === '5mt';
+          gb5thHousing.visible = is5Mt;
+          gbAtGroup.visible = isAt;
+          clutchCover.visible = !isAt;
+          clutchDisc.visible = !isAt;
+          bellWall.scale.set(1, isAt ? 1.08 : 1, isAt ? 1.08 : 1);
+          tailCone.position.x = is5Mt ? 0.388 : 0.348;
+          gbInputShaftGroup.position.x = 0;
+        }
+
         // Subtle engine block torque rock tied to running vibration & load
         const vib = clamp(liveVib || 0, 0, 1.2);
         engineRoot.rotation.x = isActive ? Math.sin(now * 0.038) * 0.008 * (0.25 + vib) : 0;
 
-        // Crankshaft, camshaft, fan rotation
+        // Crankshaft, camshaft, fan, distributor rotor & gearbox shafts
         const thetaRad = (thetaDeg * Math.PI) / 180;
         crankGroup.rotation.x = thetaRad;
         camGroup.rotation.x = thetaRad * 0.5;
         fanGroup.rotation.x = thetaRad * 1.15;
+        distRotorGroup.rotation.y = thetaRad * 0.5;
+
+        const dThetaDegRaw = (thetaDeg - prevThetaDeg + 720) % 720;
+        const dThetaDeg = dThetaDegRaw > 360 ? dThetaDegRaw - 720 : dThetaDegRaw;
+        const dThetaRad = (dThetaDeg * Math.PI) / 180;
+        gbOutputAngle = (gbOutputAngle + dThetaRad * gbProfile.outputSpinMult) % (Math.PI * 2);
+        gbInputShaftGroup.rotation.x = thetaRad;
+        gbCounterShaftGroup.rotation.x = -thetaRad * 0.62;
+        gbOutputShaftGroup.rotation.x = gbOutputAngle;
+        if (gbAtGroup.visible) {
+          gbAtGroup.rotation.x = thetaRad * 0.85;
+        }
 
         // Exhaust manifold thermal glow under load
         const glowTarget = (live?.running ?? snap.running) ? clamp((liveRpm - 3500) / 3500, 0, 1) * snap.pedalGas : 0;
@@ -1410,8 +1804,9 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
           vis.rodMesh.scale.y = _tmpV1.distanceTo(_tmpV2);
           vis.rodMesh.rotation.x = Math.atan2(_tmpV2.z - _tmpV1.z, _tmpV2.y - _tmpV1.y);
 
-          const burn = cylThetaDeg < 110 ? Math.max(0, 1 - cylThetaDeg / 110) : 0;
-          vis.flameMat.opacity = (isActive || manualDeg !== null) ? burn * 0.72 : 0;
+          const strokeVis = getStrokeVisualColor(cylThetaDeg, isActive || manualDeg !== null);
+          vis.flameMat.color.setHex(strokeVis.colorHex);
+          vis.flameMat.opacity = strokeVis.opacity;
           vis.flameMesh.position.y = Math.max(pinY + 0.016, tdcY + 0.013);
 
           const inLift = computeValveLiftFrac(cylThetaDeg, 360 + cam.intakeCenter, eng.camDuration ?? 260);
@@ -1459,6 +1854,20 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
           });
         }
 
+        if (camGoalActive) {
+          const dampAlpha = 1 - Math.exp(-8 * dt);
+          camera.position.lerp(camGoalPos, dampAlpha);
+          controls.target.lerp(camGoalTarget, dampAlpha);
+          if (
+            camera.position.distanceTo(camGoalPos) < 0.004 &&
+            controls.target.distanceTo(camGoalTarget) < 0.004
+          ) {
+            camera.position.copy(camGoalPos);
+            controls.target.copy(camGoalTarget);
+            camGoalActive = false;
+          }
+        }
+
         controls.update();
         renderer.render(scene, camera);
       };
@@ -1490,6 +1899,11 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
         if (resizeRafId) cancelAnimationFrame(resizeRafId);
         if (timerId !== null) clearTimeout(timerId);
         ro.disconnect();
+        controls.removeEventListener('start', onOrbitStart);
+        renderer.domElement.removeEventListener('pointermove', onPointerMove);
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
         controls.dispose();
         scene.traverse((obj) => {
           if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
@@ -1498,6 +1912,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
             for (const m of mats) m?.dispose();
           }
         });
+        hotspotHitMat.dispose();
         envTex.dispose();
         renderer.dispose();
         apiRef.current = null;
@@ -1544,6 +1959,22 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
 
           {!compact ? (
             <div className="pointer-events-auto flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="engine-3d-gearbox-toggle"
+                data-active={showGearbox}
+                onClick={() => {
+                  setShowGearbox((v) => {
+                    const next = !v;
+                    apiRef.current?.setView(camPreset, next);
+                    return next;
+                  });
+                }}
+                className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[9px] leading-none text-[#f4efe6]"
+                title="Показать / скрыть разрезную КПП за маховиком"
+              >
+                {showGearbox ? '− КПП' : '+ КПП'}
+              </button>
               {(
                 [
                   ['cutaway', 'Разрез'],
@@ -1558,7 +1989,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
                   data-active={camPreset === id}
                   onClick={() => {
                     setCamPreset(id);
-                    apiRef.current?.setView(id);
+                    apiRef.current?.setView(id, showGearbox);
                   }}
                   className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[9px] leading-none text-[#f4efe6]"
                 >
@@ -1569,6 +2000,22 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
             </div>
           ) : (
             <div className="pointer-events-auto flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="engine-3d-gearbox-toggle"
+                data-active={showGearbox}
+                onClick={() => {
+                  setShowGearbox((v) => {
+                    const next = !v;
+                    apiRef.current?.setView(camPreset, next);
+                    return next;
+                  });
+                }}
+                className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[8.5px] leading-none text-[#f4efe6]"
+                title="Показать / скрыть разрезную КПП за маховиком"
+              >
+                КПП
+              </button>
               <button
                 type="button"
                 data-testid="engine-3d-cutaway-toggle"
@@ -1586,7 +2033,7 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
                 onClick={() => {
                   const next = camPreset === 'iso' ? 'cutaway' : 'iso';
                   setCamPreset(next);
-                  apiRef.current?.setView(next);
+                  apiRef.current?.setView(next, showGearbox);
                 }}
                 className="izh-btn h-[22px] border-[#f4efe6]/40 bg-[#161a1e] px-1.5 py-0 text-[8.5px] leading-none text-[#f4efe6]"
               >
@@ -1596,6 +2043,17 @@ export const Engine3DScene: React.FC<Engine3DSceneProps> = React.memo(
             </div>
           )}
         </div>
+
+        {hoveredHotspot && (
+          <div
+            data-testid="engine-3d-hotspot-label"
+            className="pointer-events-none absolute bottom-2 left-2 border border-[#f59e0b]/70 bg-[#161a1e]/95 px-2 py-0.5 font-mono text-[9.5px] font-bold text-[#f4efe6]"
+          >
+            <span className="text-[#f59e0b]">▸ </span>
+            {hoveredHotspot.title}
+            {onSelectSection && <span className="ml-1.5 font-normal text-[#9ca3af]">· клик → открыть</span>}
+          </div>
+        )}
       </div>
     );
   }

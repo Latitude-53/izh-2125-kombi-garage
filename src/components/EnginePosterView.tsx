@@ -10,6 +10,7 @@ import { EngineCutawayCanvas, type CutawayStyle } from './EngineCutawayCanvas';
 interface EnginePosterViewProps {
   engine: EngineConfig;
   spec: EngineSpec;
+  gearboxId?: string;
   snap: SimSnapshot;
   snapRef: React.MutableRefObject<SimSnapshot>;
   liveRef?: React.MutableRefObject<LiveCarTelemetry>;
@@ -20,6 +21,7 @@ type PosterRenderMode = '3d' | 'engraving' | 'crt';
 export const EnginePosterView: React.FC<EnginePosterViewProps> = ({
   engine,
   spec,
+  gearboxId,
   snap,
   snapRef,
   liveRef,
@@ -144,6 +146,7 @@ export const EnginePosterView: React.FC<EnginePosterViewProps> = ({
               <Engine3DScene
                 engine={engine}
                 compression={spec.compression}
+                gearboxId={gearboxId}
                 snapRef={snapRef}
                 liveRef={liveRef}
                 manualCrankDeg={manualLock ? crankDeg : null}

@@ -459,18 +459,35 @@ export default function App() {
     }
   };
 
-  const handleApplyFacelift = (nextFacelift: FaceliftStyle, styleOverrides?: Partial<PartStyleConfig>) => {
+  const handleApplyFacelift = (
+    nextFacelift: FaceliftStyle,
+    styleOverrides?: Partial<PartStyleConfig>,
+    resetExtras = false
+  ) => {
     setFacelift(nextFacelift);
     setPartStyles((prev) => ({
       ...prev,
       grille: styleOverrides?.grille ?? (nextFacelift === '1982' ? 'black' : 'izh-ref'),
       head: styleOverrides?.head ?? (nextFacelift === '1982' ? 'round-82' : 'izh-ref'),
+      ...(resetExtras
+        ? {
+            mudflaps: styleOverrides?.mudflaps ?? 'stock',
+            roofRack: styleOverrides?.roofRack ?? false,
+            rallyFog: styleOverrides?.rallyFog ?? false,
+            strutBrace: styleOverrides?.strutBrace ?? false,
+          }
+        : {
+            ...(styleOverrides?.mudflaps !== undefined ? { mudflaps: styleOverrides.mudflaps } : {}),
+            ...(styleOverrides?.roofRack !== undefined ? { roofRack: styleOverrides.roofRack } : {}),
+            ...(styleOverrides?.rallyFog !== undefined ? { rallyFog: styleOverrides.rallyFog } : {}),
+            ...(styleOverrides?.strutBrace !== undefined ? { strutBrace: styleOverrides.strutBrace } : {}),
+          }),
     }));
   };
 
   const handleApplyShowroom = (preset: ShowroomPreset) => {
     unlockAudio();
-    handleApplyFacelift(preset.facelift, preset.partStyle);
+    handleApplyFacelift(preset.facelift, preset.partStyle, true);
     setBodyColorId(preset.bodyColor);
     setCfg((prev) => {
       const merged: VehicleConfig = {
@@ -723,6 +740,7 @@ export default function App() {
         {tab === 'engine' && (
           <EnginePosterView
             engine={cfg.engine}
+            gearboxId={cfg.gearboxId}
             spec={simSpec}
             snap={snap}
             snapRef={snapRef}

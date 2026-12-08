@@ -114,44 +114,128 @@ function makeBrickTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeBlueprintMatTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#efe6d0';
-  ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = 'rgba(130,115,88,0.22)';
+function drawGridSheetBase(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  stepMinor: number,
+  stepMajor: number
+): void {
+  ctx.fillStyle = '#f1e9d5';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(122,108,82,0.20)';
   ctx.lineWidth = 1;
-  for (let x = 0; x <= 512; x += 16) {
+  for (let x = 0; x <= w; x += stepMinor) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.lineTo(x, 256);
+    ctx.lineTo(x, h);
     ctx.stroke();
   }
-  for (let y = 0; y <= 256; y += 16) {
+  for (let y = 0; y <= h; y += stepMinor) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
+    ctx.lineTo(w, y);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(110,95,70,0.45)';
-  ctx.lineWidth = 1.5;
-  for (let x = 0; x <= 512; x += 64) {
+
+  ctx.strokeStyle = 'rgba(94,82,60,0.44)';
+  ctx.lineWidth = 1.6;
+  for (let x = 0; x <= w; x += stepMajor) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.lineTo(x, 256);
+    ctx.lineTo(x, h);
     ctx.stroke();
   }
-  for (let y = 0; y <= 256; y += 64) {
+  for (let y = 0; y <= h; y += stepMajor) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
+    ctx.lineTo(w, y);
     ctx.stroke();
   }
+
   ctx.strokeStyle = '#2b2b2b';
   ctx.lineWidth = 4;
-  ctx.strokeRect(6, 6, 500, 244);
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(18, 18, w - 36, h - 36);
+}
+
+function makeBlueprintMatTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  drawGridSheetBase(ctx, 1024, 512, 16, 64);
+
+  // Subtle floor wheelbase & center axis ticks along lower border
+  ctx.strokeStyle = 'rgba(180,38,38,0.45)';
+  ctx.setLineDash([10, 8]);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(40, 256);
+  ctx.lineTo(984, 256);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Scale ruler along front border
+  ctx.fillStyle = '#3b352c';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'center';
+  for (let gx = 128; gx <= 896; gx += 128) {
+    ctx.fillRect(gx - 1, 480, 2, 12);
+    const mm = Math.round(((gx - 512) / 128) * 1000);
+    ctx.fillText(`${mm > 0 ? `+${mm}` : mm} ММ`, gx, 474);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBlueprintWallTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  drawGridSheetBase(ctx, 1024, 512, 16, 64);
+
+  // Subtle drafting datum lines for car height reference (1425mm roof)
+  ctx.strokeStyle = 'rgba(43,43,43,0.34)';
+  ctx.setLineDash([8, 8]);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(28, 321);
+  ctx.lineTo(996, 321);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#473f33';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('H = 1425 ММ', 34, 314);
+
+  // GOST 2.104 title block ("основная надпись") in bottom-right corner
+  ctx.fillStyle = '#f6f0e1';
+  ctx.fillRect(720, 408, 286, 86);
+  ctx.strokeStyle = '#2b2b2b';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(720, 408, 286, 86);
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(720, 444);
+  ctx.lineTo(1006, 444);
+  ctx.moveTo(860, 444);
+  ctx.lineTo(860, 494);
+  ctx.stroke();
+
+  ctx.fillStyle = '#1f1d1a';
+  ctx.font = 'bold 17px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('ИЖ-2125 «КОМБИ» · 1973', 863, 432);
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText('ЧЕРТЁЖ · М 1:10', 790, 474);
+  ctx.fillText('ГОСТ 2.104', 933, 474);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -779,20 +863,39 @@ export function buildRichEnvironments(
   }
   scene.add(studioGroup);
 
-  // Blueprint Paper Drafting Mat (visible in paper mode)
+  // Blueprint Paper L-shaped Drafting Sheet & Vertical Graph-Paper Wall (visible in paper mode)
   const paperGroup = new THREE.Group();
   const paperTex = makeBlueprintMatTexture();
-  texturesToDispose.push(paperTex);
+  const paperWallTex = makeBlueprintWallTexture();
+  texturesToDispose.push(paperTex, paperWallTex);
   const paperMat = new THREE.MeshStandardMaterial({
     map: paperTex,
     roughness: 0.94,
     metalness: 0,
     color: 0xffffff,
   });
-  const paperSheet = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 3.8), paperMat);
+  const paperWallMat = new THREE.MeshStandardMaterial({
+    map: paperWallTex,
+    roughness: 0.94,
+    metalness: 0,
+    color: 0xffffff,
+    side: THREE.FrontSide,
+  });
+  const paperSheet = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 4.6), paperMat);
   paperSheet.rotation.x = -Math.PI / 2;
   paperSheet.position.set(0, 0.011, 0);
   paperGroup.add(paperSheet);
+
+  const paperWall = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 3.8), paperWallMat);
+  paperWall.position.set(0, 1.911, -2.30);
+  paperGroup.add(paperWall);
+
+  const paperCrease = new THREE.Mesh(
+    new THREE.BoxGeometry(8.6, 0.012, 0.014),
+    new THREE.MeshBasicMaterial({ color: 0x3b352c })
+  );
+  paperCrease.position.set(0, 0.015, -2.295);
+  paperGroup.add(paperCrease);
   scene.add(paperGroup);
 
   // Dyno Bay Back Wall & Operator Console Cabinet (visible in rollers/dyno mode)
